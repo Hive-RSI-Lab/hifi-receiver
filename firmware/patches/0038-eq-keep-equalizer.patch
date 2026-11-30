@@ -1,0 +1,74 @@
+Equalizer changes never stop the music.
+
+- equalizer.c: a band moved back to flat bypassed the equalizer by freeing
+  it (equalizer_close), and the next non-zero band allocated it again
+  (esp_equalizer_init), both on the output thread mid-stream. Flat now
+  only bypasses it; it is kept until the sample rate changes, as before.
+- equalizer_set_gain: the gains are copied before update is raised, so the
+  output thread (other core) never takes half a new curve and drops the
+  rest. The curve is saved to flash only when it differs from the saved
+  one: the same gains again (a slider let go where it was, a preset tapped
+  twice) write nothing, and a change made before the output started (the
+  in-memory gains still zero) is still saved.
+
+--- a/components/squeezelite/equalizer.c
++++ b/components/squeezelite/equalizer.c
+@@ -157,15 +157,26 @@
+     char config[EQ_BANDS * 4 + 1] = { };
+ 	int n = 0;
+     
+-    if (memcmp(equalizer.gain, gain, EQ_BANDS) != 0) equalizer.update = true;
+-    
++    // hifi-receiver: copy the gains before raising update, so the output
++    // thread never takes half a new curve and drops the rest
++    bool changed = memcmp(equalizer.gain, gain, EQ_BANDS) != 0;
+     for (int i = 0; i < EQ_BANDS; i++) {
+ 		equalizer.gain[i] = gain[i];
+ 		n += sprintf(config + n, "%d,", gain[i]);
+ 	}
+-
+ 	config[n-1] = '\0';
+-	config_set_value(NVS_TYPE_STR, "equalizer", config);
++    if (changed) {
++        __sync_synchronize();
++        equalizer.update = true;
++    }
++
++    // hifi-receiver: save only when the saved curve differs (the same gains
++    // again, a slider let go where it was, write nothing to flash)
++    char *saved = config_alloc_get(NVS_TYPE_STR, "equalizer");
++    bool same = saved && strcmp(saved, config) == 0;
++    free(saved);
++    if (same && !changed) return;
++    if (!same) config_set_value(NVS_TYPE_STR, "equalizer", config);
+     
+     LOG_INFO("equalizer gain %s", config);
+ #else
+@@ -202,6 +213,8 @@
+  * equalizer and loudness, on exactly what goes to I2S (equalizer_process below) */
+ extern void hifi_dsp_process(uint8_t *buf, uint32_t frames, int bytes_per_frame, uint32_t rate) __attribute__((weak));
+ 
++static bool hifi_eq_active;
++
+ static void equalizer_apply(uint8_t *buf, uint32_t bytes) {
+ #if BYTES_PER_FRAME == 4    
+ 	// don't want to process with output locked, so take the small risk to miss one parametric update
+@@ -226,12 +239,14 @@
+ 			active |= gain != 0;
+ 		}
+ 
+-		// at the end do not activate equalizer if all gain are 0
+-		if (!active) equalizer_close();
+-		LOG_INFO("equalizer %s", active ? "actived" : "deactivated");
++		// hifi-receiver: flat bypasses the equalizer but keeps it, so moving a
++		// band never frees and reallocates it on the output thread mid-stream
++		// (a sample rate change still closes it, equalizer_set_samplerate)
++		if (active != hifi_eq_active) LOG_INFO("equalizer %s", active ? "actived" : "deactivated");
++		hifi_eq_active = active;
+ 	}
+ 
+-	if (equalizer.handle) {
++	if (equalizer.handle && hifi_eq_active) {
+ 		esp_equalizer_process(equalizer.handle, buf, bytes, equalizer.samplerate, 2);
+ 	}
+ #endif    

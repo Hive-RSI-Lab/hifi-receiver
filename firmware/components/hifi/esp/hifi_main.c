@@ -2215,6 +2215,7 @@ static bool hifi_init(void) {
 		hifi_party_volume(hifi_vol_gain(&vol));
 	}
 	hifi_remote_start(&hifi_ops);
+	hifi_net_find_start();
 	hifi_bsp_start();
 	ESP_LOGI(TAG, "%s on %s, firmware %s", HIFI_MODEL, HIFI_BOARD, HIFI_FW_VERSION);
 	return true;

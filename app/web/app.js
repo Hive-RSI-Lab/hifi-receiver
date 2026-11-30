@@ -118,13 +118,15 @@ function throttled(fn, ms = 150) {
   };
 }
 
-function slider({ show, ...attrs }, send) {
-  const out = throttled(send);
+// live: false sends only when let go (the equaliser: each change re-tunes the
+// filters on the audio path, and a stream of them while dragging stalled playback).
+function slider({ show, live = true, ...attrs }, send) {
+  const out = live ? throttled(send) : () => {};
   return h('input', { type: 'range', ...attrs,
     onpointerdown: () => { holding = true; },
     onpointerup: () => { holding = false; },
     onpointercancel: () => { holding = false; },
-    oninput: (e) => { out(+e.target.value); if (show) show(+e.target.value); },
+    oninput: (e) => { out(+e.target.value); if (show) show(+e.target.value, e.target); },
     onchange: (e) => { holding = false; send(+e.target.value); } });
 }
 
@@ -679,6 +681,18 @@ function zoneB() {
 
 // ---- Sound --------------------------------------------------------------
 
+// One equaliser change in flight at a time; taps made meanwhile collapse into
+// the newest, sent when the board answers (it serves one request at a time).
+let eqBusy = false, eqNext = null;
+async function sendEq(gains) {
+  eqNext = gains.slice();
+  if (eqBusy) return;
+  eqBusy = true;
+  try {
+    while (eqNext) { const g = eqNext; eqNext = null; await set('eq', { gains: g }); }
+  } finally { eqBusy = false; }
+}
+
 function pageSound() {
   const a = S.audio, c = I.caps;
   const fmt = (f) => (f >= 1000 ? f / 1000 + 'k' : String(f));
@@ -688,11 +702,12 @@ function pageSound() {
     a.input === 'dj_direct' && h('div.card.warn', {}, 'DJ direct is on, so the line in skips the EQ and sub settings.'),
     h('div.card', {}, h('h2', {}, 'Equaliser'),
       h('div.chips', {}, Object.keys(EQ_PRESETS).map((k) => h('button', { className: preset === k ? 'on' : '',
-        onclick: () => set('eq', { gains: EQ_PRESETS[k] }) }, k))),
+        onclick: () => sendEq(EQ_PRESETS[k]) }, k))),
       h('div.eq', { style: 'margin-top:14px' }, c.eq_bands.map((f, i) => h('label', {},
         h('span', {}, (gains[i] > 0 ? '+' : '') + gains[i]),
-        slider({ min: c.eq_min, max: c.eq_max, step: 1, value: gains[i], 'aria-label': fmt(f) + ' Hz' },
-          (v) => { gains[i] = v; set('eq', { gains }); }),
+        slider({ min: c.eq_min, max: c.eq_max, step: 1, value: gains[i], live: false, 'aria-label': fmt(f) + ' Hz',
+          show: (v, el) => { el.previousSibling.textContent = (v > 0 ? '+' : '') + v; } },
+          (v) => { gains[i] = v; sendEq(gains); }),
         fmt(f))))),
     subCard(),
     c.channel && channelCard(),

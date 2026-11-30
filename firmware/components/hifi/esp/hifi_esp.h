@@ -51,6 +51,7 @@ int hifi_net_wifi_forget(void);
 int hifi_net_update_check(hifi_update_offer_t *out, const char **err);
 int hifi_net_update_start(const char *url, const char *sha256, bool need_sig, const char **err);
 void hifi_net_update_status(hifi_update_status_t *out);
+void hifi_net_find_start(void); /* hifi.ihsan.cc lists this board to its own network */
 esp_err_t hifi_net_upload_handler(httpd_req_t *req); /* POST /api/v1/update/upload */
 
 /* hifi_listen_esp.c: "cannot open the home network" (core/hifi_listen.h) */

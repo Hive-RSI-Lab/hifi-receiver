@@ -17,6 +17,7 @@
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/timers.h"
 #include "hifi_crash.h"
 
 #include "network_manager.h"
@@ -267,4 +268,83 @@ esp_err_t hifi_net_upload_handler(httpd_req_t *req) {
 	esp_err_t e = httpd_resp_send(req, out, strlen(out));
 	free(out);
 	return e;
+}
+
+/* ---- hifi.hivelab.ca: "find my boards" ----
+ * Every 5 minutes on Wi-Fi the board tells the site its name and LAN address;
+ * the site lists it only to a page opened from the same home network (same
+ * public address), for an hour. Off with the setting hifi_find = "0"; the
+ * address is hifi_find_url. Each post runs in a short task of its own, so no
+ * TLS stack sits idle between posts. */
+#ifndef HIFI_FIND_URL
+#define HIFI_FIND_URL "https://hifi.hivelab.ca/api/announce"
+#endif
+#define FIND_EVERY_MS (5 * 60 * 1000)
+#define FIND_MIN_HEAP (40 * 1024)
+
+static volatile bool find_busy;
+static TimerHandle_t find_timer;
+
+static void find_post(void *arg) {
+	char ip[16] = "", *body = NULL, *name = NULL;
+	/* settings are read here, not in the timer task: the config lock can wait */
+	char *on = config_alloc_get_str("hifi_find", NULL, "1");
+	bool off = on && !strcmp(on, "0");
+	free(on);
+	char *url = off ? NULL : config_alloc_get_str("hifi_find_url", NULL, HIFI_FIND_URL);
+	if (url && strncmp(url, "https://", 8)) { free(url); url = NULL; } /* name and LAN address only over TLS */
+	if (!url) goto out;
+	name = config_alloc_get_str("hifi_name", NULL, NULL);
+	if (!name) name = config_alloc_get_str("airplay_name", NULL, HIFI_MODEL);
+	uint8_t mac[6];
+	char id[13];
+	esp_read_mac(mac, ESP_MAC_WIFI_STA);
+	snprintf(id, sizeof(id), "%02x%02x%02x%02x%02x%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+	cJSON *j = cJSON_CreateObject();
+	if (j && url && hifi_net_ip(ip, sizeof(ip))) {
+		cJSON_AddStringToObject(j, "id", id);
+		cJSON_AddStringToObject(j, "name", name ? name : HIFI_MODEL);
+		cJSON_AddStringToObject(j, "model", HIFI_MODEL);
+		cJSON_AddStringToObject(j, "ip", ip);
+		cJSON_AddStringToObject(j, "fw", HIFI_FW_VERSION);
+		body = cJSON_PrintUnformatted(j);
+	}
+	cJSON_Delete(j);
+	if (body) {
+		esp_http_client_config_t c = {.url = url, .method = HTTP_METHOD_POST, .timeout_ms = 10000, .buffer_size = 1024,
+			.crt_bundle_attach = esp_crt_bundle_attach};
+		esp_http_client_handle_t h = esp_http_client_init(&c);
+		if (h) {
+			esp_http_client_set_header(h, "Content-Type", "application/json");
+			esp_http_client_set_post_field(h, body, strlen(body));
+			esp_err_t e = esp_http_client_perform(h);
+			int st = esp_http_client_get_status_code(h);
+			if (e != ESP_OK || st != 200) ESP_LOGW(TAG, "find: %s, HTTP %d", esp_err_to_name(e), st);
+			esp_http_client_cleanup(h);
+		}
+		free(body);
+	}
+out:
+	free(url);
+	free(name);
+	find_busy = false;
+	vTaskDelete(NULL);
+}
+
+static void find_tick(TimerHandle_t t) {
+	if (t && !xTimerIsTimerActive(t) && t != find_timer) xTimerDelete(t, 0); /* the one-shot first post */
+	if (find_busy || !hifi_net_ip(NULL, 0)) return;
+	if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < FIND_MIN_HEAP) return;
+	find_busy = true;
+	if (xTaskCreate(find_post, "hifi_find", 6144, NULL, ESP_TASK_PRIO_MIN + 1, NULL) != pdPASS) find_busy = false;
+}
+
+void hifi_net_find_start(void) {
+	if (find_timer) return;
+	/* the first post 30 s after boot (Wi-Fi is usually up by then), then every 5 min */
+	find_timer = xTimerCreate("hifi_find", pdMS_TO_TICKS(FIND_EVERY_MS), pdTRUE, NULL, find_tick);
+	if (!find_timer) return;
+	xTimerStart(find_timer, 0);
+	TimerHandle_t first = xTimerCreate("hifi_find1", pdMS_TO_TICKS(30000), pdFALSE, NULL, find_tick);
+	if (first) xTimerStart(first, 0);
 }
