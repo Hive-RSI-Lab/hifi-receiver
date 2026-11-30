@@ -1,0 +1,15 @@
+diff --git a/components/wifi-manager/wifi_manager_http_server.c b/components/wifi-manager/wifi_manager_http_server.c
+--- a/components/wifi-manager/wifi_manager_http_server.c
++++ b/components/wifi-manager/wifi_manager_http_server.c
+@@ -178,6 +178,11 @@
+ 
+     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+     config.max_uri_handlers = 48;
++    // hifi-receiver: 10 KB, not the 4 KB default. LAN handlers run through
++    // the hifi_http gate, and the Spotify ZeroConf POST (/spotify_info)
++    // does DH and PBKDF2 on this task; a phone reconnecting overflowed
++    // the 4 KB stack every 10-15 s on Lite 2 (2026-11-30).
++    config.stack_size = 10240;
+     config.max_open_sockets = 3;
+ 	config.lru_purge_enable = true;
+ 	config.backlog_conn = 1;
