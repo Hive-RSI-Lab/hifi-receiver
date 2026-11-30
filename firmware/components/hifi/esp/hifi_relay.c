@@ -33,6 +33,7 @@
 #include "hifi_esp.h"
 #include "hifi_json.h"
 #include "hifi_remote.h"
+#include "hifi_sha256.h"
 #include "hifi_ws.h"
 #include "hifi_ws_proto.h"
 
@@ -133,6 +134,29 @@ static void make_key(void) {
 		ESP_LOGI(TAG, "made the board's own relay key");
 }
 
+/* the key's hash, as the relay hashes the key it's sent: shown, never the key */
+static char key_hash[65];
+
+static void hash_key(void) {
+	char h[65] = "";
+	if (key[0]) {
+		hifi_sha256_t s;
+		uint8_t d[32];
+		hifi_sha256_init(&s);
+		hifi_sha256_update(&s, (const uint8_t *) key, strlen(key));
+		hifi_sha256_final(&s, d);
+		for (int i = 0; i < 32; i++) snprintf(h + 2 * i, 3, "%02x", d[i]);
+	}
+	if (strcmp(h, key_hash)) {
+		memcpy(key_hash, h, sizeof(key_hash));
+		if (h[0]) ESP_LOGI(TAG, "relay key sha256: %s", h);
+	}
+}
+
+void hifi_remote_key_hash(char out[65]) {
+	memcpy(out, key_hash, 65);
+}
+
 static void load_settings(void) {
 	load_str("hifi_relay_url", HIFI_RELAY_URL, url, sizeof(url));
 	put_dev(url, sizeof(url));
@@ -141,6 +165,7 @@ static void load_settings(void) {
 	load_str("hifi_relay_prefix", "hifi", prefix, sizeof(prefix));
 	load_str("hifi_relay_key", "", key, sizeof(key));
 	if (!key[0]) make_key();
+	hash_key();
 	snprintf(topic_cmd, sizeof(topic_cmd), "%s/%s/cmd", prefix, rem.dev);
 	snprintf(topic_reply, sizeof(topic_reply), "%s/%s/reply", prefix, rem.dev);
 	snprintf(topic_status, sizeof(topic_status), "%s/%s/status", prefix, rem.dev);

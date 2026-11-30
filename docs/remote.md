@@ -290,6 +290,10 @@ that runs hifi.hivelab.ca. It is kept in NVS (`hifi_owner`).
   and dials `wss://hifi.hivelab.ca/api/board/<dev>` unless
   `HIFI_RELAY_URL` or NVS says otherwise; a board that already has a URL in
   NVS (the lab boards) keeps it.
+- **Claiming:** `/api/v1/info` shows `relay_key_sha256` (also printed once
+  in the boot log), the hash the relay checks the board's key against. The
+  Hive claims a board with it on the bench, so a stranger can't take its id
+  first.
 
 ## The Hive's side
 

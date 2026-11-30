@@ -34,6 +34,7 @@ static struct {
 	bool loud; /* the board has Boost and a heat cap */
 	float boost_db, heat_w;
 	int loud_calls;
+	char relay_hash[65];
 } m;
 
 static void m_info(hifi_info_t *i) {
@@ -43,6 +44,7 @@ static void m_info(hifi_info_t *i) {
 	i->upstream = "squeezelite-esp32 master-v4.3 ee1720c";
 	snprintf(i->mac, sizeof(i->mac), "24:0a:c4:12:34:56");
 	snprintf(i->hostname, sizeof(i->hostname), "squeezelite-123456");
+	snprintf(i->relay_key_sha256, sizeof(i->relay_key_sha256), "%s", m.relay_hash);
 	i->flash_mb = 8;
 	i->psram_mb = 8;
 	snprintf(i->name, sizeof(i->name), "%s", m.name[0] ? m.name : "Living room");
@@ -194,10 +196,15 @@ static void info_and_state(void) {
 	CHECK(call("GET", "/api/v1/info", NULL) == 200);
 	CHECK_STR(out, "{\"model\":\"hifi-lite\",\"board\":\"lite-main\",\"fw\":\"0.1.0\","
 		       "\"upstream\":\"squeezelite-esp32 master-v4.3 ee1720c\",\"api\":1,\"name\":\"Living room\","
-		       "\"mac\":\"24:0a:c4:12:34:56\",\"hostname\":\"squeezelite-123456\",\"flash_mb\":8,\"psram_mb\":8,"
+		       "\"mac\":\"24:0a:c4:12:34:56\",\"hostname\":\"squeezelite-123456\",\"relay_key_sha256\":null,\"flash_mb\":8,\"psram_mb\":8,"
 		       "\"caps\":{\"line_modes\":[\"dj_direct\"],\"eq_bands\":[31,62,125,250,500,1000,2000,4000,8000,16000],"
 		       "\"eq_min\":-12,\"eq_max\":12,\"sub\":{\"count\":2,\"crossover\":false,\"per_sub\":false,\"max_db\":-9.0},"
 		       "\"zones\":1,\"eth\":false,\"pdo_v_max\":20,\"channel\":true,\"led\":false,\"backlight\":false}}");
+	/* the relay key's hash, never the key (hifi.hivelab.ca claims a board by it) */
+	snprintf(m.relay_hash, sizeof(m.relay_hash), "%064d", 7);
+	CHECK(call("GET", "/api/v1/info", NULL) == 200);
+	CHECK(strstr(out, "\"relay_key_sha256\":\"0000000000000000000000000000000000000000000000000000000000000007\"") != NULL);
+	m.relay_hash[0] = 0;
 
 	m.power_on = true;
 	m.amp_enabled = true;

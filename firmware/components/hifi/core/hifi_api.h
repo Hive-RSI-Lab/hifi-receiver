@@ -48,6 +48,9 @@ typedef struct {
 	char hostname[33];
 	int flash_mb, psram_mb;
 	hifi_caps_t caps;
+	/* hex SHA-256 of the board's relay key, as the relay hashes it, so the
+	 * Hive can claim the board on hifi.hivelab.ca; "" when there's none */
+	char relay_key_sha256[65];
 } hifi_info_t;
 
 typedef enum { HIFI_INPUT_STREAM = 0, HIFI_INPUT_DJ_DIRECT, HIFI_INPUT_LINE } hifi_input_t;

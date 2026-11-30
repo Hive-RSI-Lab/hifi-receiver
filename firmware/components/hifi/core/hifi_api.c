@@ -313,6 +313,7 @@ static int r_info(const hifi_ops_t *ops, char *out, size_t cap) {
 	hj_str(&j, "name", i.name);
 	hj_str(&j, "mac", i.mac);
 	hj_str(&j, "hostname", i.hostname);
+	hj_str(&j, "relay_key_sha256", i.relay_key_sha256[0] ? i.relay_key_sha256 : NULL);
 	hj_int(&j, "flash_mb", i.flash_mb);
 	hj_int(&j, "psram_mb", i.psram_mb);
 	hj_obj(&j, "caps");

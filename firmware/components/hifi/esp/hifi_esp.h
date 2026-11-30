@@ -74,6 +74,8 @@ int hifi_remote_set(const char *url, const char *user, const char *password, con
  * long one forgets the paired phone; the LAN's /api/v1/owner */
 void hifi_remote_owner_window_open(void);
 void hifi_remote_owner_forget(void);
+/* hex SHA-256 of the relay key (/api/v1/info), "" before the relay starts */
+void hifi_remote_key_hash(char out[65]);
 int hifi_remote_owner_api(bool post, const char *body, char *out, size_t cap);
 void hifi_ota_status(hifi_ota_status_t *out);
 /* the remote link's state and counters into n (link_*, tx/rx bytes), and

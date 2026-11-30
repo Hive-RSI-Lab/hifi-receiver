@@ -1054,6 +1054,7 @@ static void op_info(hifi_info_t *i) {
 	snprintf(i->name, sizeof(i->name), "%s", s ? s : HIFI_MODEL);
 	free(s);
 	i->flash_mb = spi_flash_get_chip_size() >> 20;
+	hifi_remote_key_hash(i->relay_key_sha256);
 	hifi_bsp_info(i);
 #if HIFI_HAS_BOOST
 	i->caps.boost_max_db = HIFI_BOOST_MAX_DB;
