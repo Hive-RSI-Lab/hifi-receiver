@@ -1133,6 +1133,18 @@ static void test_remote(void) {
 	m = signed_msg("{\"v\":2,\"dev\":\"240ac4123456\",\"id\":1761700000600}");
 	CHECK(remote(m, 0) == 400);
 	free(m);
+	/* a signature over text that isn't a compact v1 line: never a command,
+	 * even when it parses as one */
+	m = signed_msg("{\"dev\":\"240ac4123456\",\"v\":1,\"id\":1761700000601,\"ts\":1761700000,\"method\":\"GET\",\"path\":\"/api/v1/info\",\"body\":null}");
+	CHECK(remote(m, 0) == 400);
+	CHECK_HAS(out, "not a v1 command");
+	free(m);
+	m = signed_msg(" {\"v\":1,\"dev\":\"240ac4123456\",\"id\":1761700000602,\"ts\":1761700000,\"method\":\"GET\",\"path\":\"/api/v1/info\",\"body\":null}");
+	CHECK(remote(m, 0) == 400);
+	free(m);
+	m = signed_msg("{\"v\": 1,\"dev\":\"240ac4123456\",\"id\":1761700000603,\"ts\":1761700000,\"method\":\"GET\",\"path\":\"/api/v1/info\",\"body\":null}");
+	CHECK(remote(m, 0) == 400);
+	free(m);
 	CHECK(rem.accepted == 3 && rem.rejected >= 8);
 
 	/* ids out of a uint64's range, before any signature is checked: no
@@ -1279,20 +1291,63 @@ static void test_pair(void) {
 	CHECK_HAS(out, "is paired");
 	CHECK(hifi_remote_owner_hex(&rem, hex) && !strcmp(hex, OWNER_PUB_HEX));
 
-	/* a - + hold opens a 60 s window: a new key replaces the owner, once */
-	hifi_remote_owner_window(&rem, 0xFFFFF000u); /* across the ms clock's wrap */
-	CHECK(hifi_remote_window_open(&rem, 0xFFFFF000u + 59999u));
-	snprintf(line, sizeof(line), "{\"pair\":\"%s\"}", PUB_HEX);
-	CHECK(pair(line, 0xFFFFF000u + 30000u) == 200);
+	/* a - + hold opens a 60 s window: a new key is held, then taken when
+	 * sent again after the window (cut to 10 s) closes */
+	const uint32_t t0 = 0xFFFFF000u; /* across the ms clock's wrap */
+	hifi_remote_owner_window(&rem, t0);
+	CHECK(hifi_remote_window_open(&rem, t0 + 59999u));
+	snprintf(line, sizeof(line), "{\"pair\":\"%s\",\"id\":11}", PUB_HEX);
+	CHECK(pair(line, t0 + 30000u) == 202);
+	CHECK_HAS(out, "\"wait_ms\":10000");
+	CHECK_HAS(out, "\"id\":11");
+	CHECK(hifi_remote_owner_hex(&rem, hex) && !strcmp(hex, OWNER_PUB_HEX)); /* not yet */
+	CHECK(pair(line, t0 + 35000u) == 202); /* again, too soon: still held */
+	CHECK_HAS(out, "\"wait_ms\":5000");
+	CHECK(pair(line, t0 + 40000u) == 200);
+	CHECK_HAS(out, "\"paired\":true");
 	CHECK(hifi_remote_owner_hex(&rem, hex) && !strcmp(hex, PUB_HEX));
-	CHECK(!rem.window);
+	CHECK(!rem.window && !rem.pending);
 	snprintf(line, sizeof(line), "{\"pair\":\"%s\"}", OWNER_PUB_HEX);
-	CHECK(pair(line, 0xFFFFF000u + 31000u) == 403);
+	CHECK(pair(line, t0 + 41000u) == 403);
 	CHECK(hifi_remote_owner_hex(&rem, hex) && !strcmp(hex, PUB_HEX));
-	/* the window closes on time */
+
+	/* two keys in one window: both refused and the window shut, whichever
+	 * came first and whatever it sends after */
+	char other[256];
+	snprintf(other, sizeof(other), "{\"pair\":\"%s\"}", PUB_HEX);
+	hifi_remote_owner_window(&rem, 100);
+	CHECK(pair(line, 200) == 202);
+	CHECK(pair(other, 300) == 403);
+	CHECK_HAS(out, "two keys");
+	CHECK(!hifi_remote_window_open(&rem, 400) && !rem.pending);
+	CHECK(pair(line, 200 + HIFI_OWNER_SETTLE_MS) == 403);
+	CHECK(pair(other, 200 + HIFI_OWNER_SETTLE_MS) == 403);
+	CHECK(hifi_remote_owner_hex(&rem, hex) && !strcmp(hex, PUB_HEX));
+	/* the other key first, then this one after the window closed: still both refused */
+	hifi_remote_owner_window(&rem, 1000);
+	CHECK(pair(other, 1100) == 202);
+	CHECK(pair(line, 1100 + HIFI_OWNER_SETTLE_MS + 500) == 403);
+	CHECK_HAS(out, "two keys");
+	CHECK(pair(other, 1100 + HIFI_OWNER_SETTLE_MS + 600) == 403);
+	CHECK(hifi_remote_owner_hex(&rem, hex) && !strcmp(hex, PUB_HEX));
+	/* a held key not sent again in time is dropped */
 	hifi_remote_owner_window(&rem, 5000);
-	CHECK(pair(line, 5000 + HIFI_OWNER_WINDOW_MS) == 403);
-	CHECK(!hifi_remote_window_open(&rem, 5000));
+	CHECK(pair(line, 5000) == 202);
+	CHECK(pair(line, 5000 + HIFI_OWNER_SETTLE_MS + HIFI_OWNER_TAKE_MS) == 403);
+	CHECK_HAS(out, "too late");
+	CHECK(hifi_remote_owner_hex(&rem, hex) && !strcmp(hex, PUB_HEX));
+	/* a new hold starts a new race */
+	hifi_remote_owner_window(&rem, 9000);
+	CHECK(pair(other, 9000) == 202);
+	hifi_remote_owner_window(&rem, 9500);
+	CHECK(!rem.pending);
+	CHECK(pair(line, 9600) == 202);
+	CHECK(pair(line, 9600 + HIFI_OWNER_SETTLE_MS) == 200);
+	CHECK(hifi_remote_owner_hex(&rem, hex) && !strcmp(hex, OWNER_PUB_HEX));
+	/* the window closes on time */
+	hifi_remote_owner_window(&rem, 50000);
+	CHECK(pair(line, 50000 + HIFI_OWNER_WINDOW_MS) == 403);
+	CHECK(!hifi_remote_window_open(&rem, 50000));
 
 	/* ten wrong codes lock the code out, the right one too; a hold still pairs */
 	memset(&rem, 0, sizeof(rem));
@@ -1305,7 +1360,8 @@ static void test_pair(void) {
 	CHECK_HAS(out, "too many");
 	CHECK(!rem.has_owner);
 	hifi_remote_owner_window(&rem, 10);
-	CHECK(pair(line, 20) == 200 && rem.has_owner);
+	CHECK(pair(line, 20) == 202);
+	CHECK(pair(line, 20 + HIFI_OWNER_SETTLE_MS) == 200 && rem.has_owner);
 }
 
 static void test_trial(void) {

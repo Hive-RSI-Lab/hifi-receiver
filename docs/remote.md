@@ -84,7 +84,10 @@ lower-case hex without colons (`240ac4123456`).
 | `<prefix>/<dev>/event` | board, QoS 1 | `{"event": "boot" \| "ota_valid" \| "rolled_back" \| "ota_failed", ...}` |
 
 **A command** is two lines: the JSON envelope, then the base64 Ed25519
-signature of exactly the first line's bytes.
+signature of exactly the first line's bytes. The first line must start
+with exactly `{"v":1,` (compact JSON, `v` first), or the board answers 400
+whatever the signature: so a signature a key made over anything else (the
+site's sign-in string) can never pass as a command.
 
 ```
 {"v":1,"dev":"240ac4123456","id":1761700000123,"ts":1761700000,"method":"POST","path":"/api/v1/tone","body":{"type":"sine","freq_hz":1000,"level_dbfs":-30}}
@@ -274,11 +277,18 @@ Besides the Hive's key, a board trusts one owner key, the phone or browser
 that runs hifi.hivelab.ca. It is kept in NVS (`hifi_owner`).
 
 - **Pairing:** the site sends an unsigned line over the relay,
-  `{"pair":"<64 hex>","code":"123456"}`. The board takes it with the 6-digit
-  setup code (first pairing only, 10 tries) or, with no code, within 60 s of
-  holding − and + for 2 s. Replies: 200 `{"paired":true,"dev":"..."}`; 403
-  for no window, a wrong code, too many tries or a board already paired; 400
-  for a bad line. The same goes by `POST /api/v1/owner` on the LAN, and
+  `{"pair":"<64 hex>","code":"123456"}`. The board takes it at once with the
+  6-digit setup code (first pairing only, 10 tries). With no code it needs
+  the window that holding − and + for 2 s opens (60 s), in two steps, so
+  someone sending pair lines on the off chance can't win the person's
+  window: the first line holds the key and answers 202
+  `{"pairing":true,"wait_ms":N}`, cutting the window to 10 s from then; the
+  same line sent again after `wait_ms` (within 60 s) is taken. A line from
+  any other key before that refuses both and closes the window (403 "two
+  keys tried to pair"): hold − and + again. Replies: 200
+  `{"paired":true,"dev":"..."}`; 202 wait and send again; 403 for no window,
+  two keys, a wrong code, too many tries or a board already paired; 400 for
+  a bad line. The same goes by `POST /api/v1/owner` on the LAN, and
   `GET /api/v1/owner` shows `paired`, the setup code until it is used, and
   the window's seconds left.
 - **Commands:** signed by the owner's key like the Hive's (ms-epoch ids, a

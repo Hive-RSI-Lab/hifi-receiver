@@ -35,6 +35,10 @@ typedef struct {
 	uint8_t code_fails;
 	bool window;
 	uint32_t window_until_ms;
+	/* a key that asked in the window, not taken yet (see hifi_remote_pair) */
+	bool pending;
+	uint8_t pending_key[32];
+	uint32_t pending_until_ms;
 	uint32_t accepted, rejected;
 } hifi_remote_t;
 
@@ -53,15 +57,24 @@ void hifi_remote_set_owner(hifi_remote_t *r, const uint8_t key[32]);
 /*
  * Pairing an owner (hifi.hivelab.ca): an unsigned line
  *   {"pair":"<64 hex>","code":"123456","id":N}
- * (code and id optional). It is taken when the code matches the setup code
- * (which is then used up), or while the window a - + hold opened is still
- * open (which it then closes). After HIFI_OWNER_CODE_TRIES wrong codes the
- * code is refused until a restart. Writes {"id":N,"body":{...},"status":S}
- * and returns S: 200 paired (the key is in r->owner: save it, and drop the
- * code), 403 not allowed now, 400 not a pairing line. now_ms is any
+ * (code and id optional). With the setup code it is taken at once (the
+ * code is then used up; after HIFI_OWNER_CODE_TRIES wrong codes the code is
+ * refused until a restart). In the window a - + hold opens, it is taken in
+ * two steps, so a key racing the person's for the same window can't win:
+ *  - the first line holds the key (202 {"pairing":true,"wait_ms":N}) and
+ *    cuts the window to HIFI_OWNER_SETTLE_MS from then;
+ *  - the same key sent again once the window has closed (within
+ *    HIFI_OWNER_TAKE_MS after) is taken: 200;
+ *  - a line from any other key before then refuses both and closes the
+ *    window: 403 (hold - and + again).
+ * Writes {"id":N,"body":{...},"status":S} and returns S: 200 paired (the key
+ * is in r->owner: save it, and drop the code), 202 wait wait_ms and send it
+ * again, 403 not allowed now, 400 not a pairing line. now_ms is any
  * millisecond clock.
  */
 #define HIFI_OWNER_WINDOW_MS 60000
+#define HIFI_OWNER_SETTLE_MS 10000
+#define HIFI_OWNER_TAKE_MS 60000
 #define HIFI_OWNER_CODE_TRIES 10
 bool hifi_remote_is_pair(const char *msg, size_t len);
 int hifi_remote_pair(hifi_remote_t *r, const char *msg, size_t len, uint32_t now_ms, char *out, size_t cap);
