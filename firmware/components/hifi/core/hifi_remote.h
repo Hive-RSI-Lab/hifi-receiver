@@ -24,12 +24,53 @@ typedef struct {
 	int nkeys;
 	hifi_verify_fn verify;
 	uint64_t last_id;   /* the newest command taken; ids only go up */
+	/* the person's own phone (hifi.hivelab.ca pairing): its key, and an id
+	 * clock of its own so it and the Hive can't make each other's ids stale */
+	uint8_t owner[32];
+	bool has_owner;
+	uint64_t owner_last_id;
+	/* how a new owner may pair (hifi_remote_pair): the setup code (6 digits,
+	 * "" once used), its wrong tries, and the window a - + hold opens */
+	char code[7];
+	uint8_t code_fails;
+	bool window;
+	uint32_t window_until_ms;
 	uint32_t accepted, rejected;
 } hifi_remote_t;
 
 /* Reads a key list "hex64[,hex64]" (the build's HIFI_HIVE_PUBKEY); returns
  * how many were taken. Anything that isn't 64 hex digits is skipped. */
 int hifi_remote_set_keys(hifi_remote_t *r, const char *list);
+
+/* Reads one key, 64 hex digits; returns false for anything else. */
+bool hifi_remote_parse_key(const char *hex, uint8_t out[32]);
+
+/* Sets the owner's key, or clears it (NULL). Owner commands run with the
+ * LAN's rights (HIFI_SRC_LAN: what a phone on the home Wi-Fi may do), and
+ * never upload firmware (ota/). Their id clock starts again from 0. */
+void hifi_remote_set_owner(hifi_remote_t *r, const uint8_t key[32]);
+
+/*
+ * Pairing an owner (hifi.hivelab.ca): an unsigned line
+ *   {"pair":"<64 hex>","code":"123456","id":N}
+ * (code and id optional). It is taken when the code matches the setup code
+ * (which is then used up), or while the window a - + hold opened is still
+ * open (which it then closes). After HIFI_OWNER_CODE_TRIES wrong codes the
+ * code is refused until a restart. Writes {"id":N,"body":{...},"status":S}
+ * and returns S: 200 paired (the key is in r->owner: save it, and drop the
+ * code), 403 not allowed now, 400 not a pairing line. now_ms is any
+ * millisecond clock.
+ */
+#define HIFI_OWNER_WINDOW_MS 60000
+#define HIFI_OWNER_CODE_TRIES 10
+bool hifi_remote_is_pair(const char *msg, size_t len);
+int hifi_remote_pair(hifi_remote_t *r, const char *msg, size_t len, uint32_t now_ms, char *out, size_t cap);
+/* Opens the pairing window for HIFI_OWNER_WINDOW_MS (a - + hold). */
+void hifi_remote_owner_window(hifi_remote_t *r, uint32_t now_ms);
+/* Whether the window is open now (it closes itself on time). */
+bool hifi_remote_window_open(hifi_remote_t *r, uint32_t now_ms);
+/* The owner's key as 64 hex digits (out 65 bytes); false when there is none. */
+bool hifi_remote_owner_hex(const hifi_remote_t *r, char out[65]);
 
 /* Formats a MAC's 6 bytes as the board's id. */
 void hifi_remote_dev_id(const uint8_t mac[6], char out[13]);

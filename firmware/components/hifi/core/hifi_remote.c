@@ -14,19 +14,35 @@ static int hexval(char c) {
 	return -1;
 }
 
+static bool parse_key(const char *p, size_t n, uint8_t out[32]) {
+	if (n != 64) return false;
+	uint8_t k[32];
+	for (size_t i = 0; i < 32; i++) {
+		int hi = hexval(p[2 * i]), lo = hexval(p[2 * i + 1]);
+		if (hi < 0 || lo < 0) return false;
+		k[i] = (uint8_t) (hi << 4 | lo);
+	}
+	memcpy(out, k, 32);
+	return true;
+}
+
+bool hifi_remote_parse_key(const char *hex, uint8_t out[32]) {
+	return hex && parse_key(hex, strlen(hex), out);
+}
+
+void hifi_remote_set_owner(hifi_remote_t *r, const uint8_t key[32]) {
+	r->has_owner = key != NULL;
+	if (key) memcpy(r->owner, key, 32);
+	else memset(r->owner, 0, 32);
+	r->owner_last_id = 0;
+}
+
 int hifi_remote_set_keys(hifi_remote_t *r, const char *list) {
 	r->nkeys = 0;
 	const char *p = list ? list : "";
 	while (*p && r->nkeys < HIFI_REMOTE_KEYS_MAX) {
 		size_t n = strcspn(p, ", ");
-		bool ok = n == 64;
-		uint8_t k[32];
-		for (size_t i = 0; ok && i < 32; i++) {
-			int hi = hexval(p[2 * i]), lo = hexval(p[2 * i + 1]);
-			ok = hi >= 0 && lo >= 0;
-			k[i] = (uint8_t) (hi << 4 | lo);
-		}
-		if (ok) memcpy(r->keys[r->nkeys++], k, 32);
+		if (parse_key(p, n, r->keys[r->nkeys])) r->nkeys++;
 		p += n;
 		while (*p == ',' || *p == ' ') p++;
 	}
@@ -42,6 +58,78 @@ static int reject(hifi_remote_t *r, uint64_t id, int status, const char *why, ch
 	r->rejected++;
 	snprintf(out, cap, "{\"id\":%llu,\"body\":{\"error\":\"%s\"},\"status\":%d}", (unsigned long long) id, why, status);
 	return status;
+}
+
+/* ------------------------------------------------------------------ pairing */
+
+void hifi_remote_owner_window(hifi_remote_t *r, uint32_t now_ms) {
+	r->window_until_ms = now_ms + HIFI_OWNER_WINDOW_MS;
+	r->window = true;
+}
+
+bool hifi_remote_window_open(hifi_remote_t *r, uint32_t now_ms) {
+	if (r->window && (int32_t) (now_ms - r->window_until_ms) >= 0) r->window = false;
+	return r->window;
+}
+
+bool hifi_remote_owner_hex(const hifi_remote_t *r, char out[65]) {
+	out[0] = '\0';
+	if (!r->has_owner) return false;
+	for (int i = 0; i < 32; i++) snprintf(out + 2 * i, 3, "%02x", r->owner[i]);
+	return true;
+}
+
+/* a pairing line: one JSON object, no signature line, with a "pair" key */
+bool hifi_remote_is_pair(const char *msg, size_t len) {
+	while (len && (msg[len - 1] == '\n' || msg[len - 1] == '\r')) len--;
+	if (!len || len > 512 || msg[0] != '{' || memchr(msg, '\n', len)) return false;
+	char line[513];
+	memcpy(line, msg, len);
+	line[len] = '\0';
+	char k[80];
+	return hj_get_str_fit(line, "pair", k, sizeof(k)) != HJ_STR_NONE;
+}
+
+/* the same time whether the code is right or not */
+static bool code_eq(const char *a, const char *b) {
+	size_t na = strlen(a), nb = strlen(b);
+	unsigned d = na != nb;
+	for (size_t i = 0; i < nb && i < 6; i++) d |= (unsigned char) a[i < na ? i : 0] ^ (unsigned char) b[i];
+	return !d && nb == 6;
+}
+
+int hifi_remote_pair(hifi_remote_t *r, const char *msg, size_t len, uint32_t now_ms, char *out, size_t cap) {
+	if (!hifi_remote_is_pair(msg, len)) return reject(r, 0, 400, "not a pairing line", out, cap);
+	while (len && (msg[len - 1] == '\n' || msg[len - 1] == '\r')) len--;
+	char line[513];
+	memcpy(line, msg, len);
+	line[len] = '\0';
+	double idd = 0;
+	uint64_t id = hj_get_num(line, "id", &idd) && idd > 0 && idd < 18446744073709551616.0 ? (uint64_t) idd : 0;
+	char hex[80] = "", code[16] = "";
+	uint8_t k[32];
+	if (hj_get_str_fit(line, "pair", hex, sizeof(hex)) != HJ_STR_OK || !hifi_remote_parse_key(hex, k))
+		return reject(r, id, 400, "pair must be the key: 64 hex digits", out, cap);
+	hj_get_str_fit(line, "code", code, sizeof(code));
+	bool by_window = hifi_remote_window_open(r, now_ms);
+	bool by_code = false;
+	if (!by_window && code[0]) {
+		if (!r->code[0]) return reject(r, id, 403, "this receiver is paired: hold - and + on it, then pair", out, cap);
+		if (r->code_fails >= HIFI_OWNER_CODE_TRIES)
+			return reject(r, id, 403, "too many wrong codes: hold - and + on the receiver, then pair", out, cap);
+		by_code = code_eq(code, r->code);
+		if (!by_code) {
+			r->code_fails++;
+			return reject(r, id, 403, "wrong code", out, cap);
+		}
+	}
+	if (!by_window && !by_code) return reject(r, id, 403, "hold - and + on the receiver, then pair", out, cap);
+	hifi_remote_set_owner(r, k);
+	r->code[0] = '\0'; /* the setup code is for the first pairing only */
+	r->window = false;
+	snprintf(out, cap, "{\"id\":%llu,\"body\":{\"paired\":true,\"dev\":\"%s\"},\"status\":200}",
+		 (unsigned long long) id, r->dev);
+	return 200;
 }
 
 size_t hifi_remote_reply_cap(const char *msg, size_t len) {
@@ -91,17 +179,20 @@ int hifi_remote_handle(hifi_remote_t *r, const hifi_ops_t *ops, const char *msg,
 		st = reject(r, id, 401, "bad signature", out, cap);
 		goto done;
 	}
-	if (!r->nkeys || !r->verify) {
+	if ((!r->nkeys && !r->has_owner) || !r->verify) {
 		st = reject(r, id, 401, "no trusted key in this build", out, cap);
 		goto done;
 	}
 	for (int k = 0; k < r->nkeys && !good; k++) good = r->verify(r->keys[k], (const uint8_t *) line, n, sig);
+	bool owner = false;
+	if (!good && r->has_owner) good = owner = r->verify(r->owner, (const uint8_t *) line, n, sig);
 	if (!good) {
 		st = reject(r, id, 401, "bad signature", out, cap);
 		goto done;
 	}
+	uint64_t *last = owner ? &r->owner_last_id : &r->last_id;
 
-	/* signed by the Hive: now it is safe to read */
+	/* signed by the Hive or the owner: now it is safe to read */
 	double v = 0, ts = 0;
 	char dev[16] = "", method[8] = "", path[64] = "";
 	if (!hj_get_num(line, "v", &v) || v != 1 || !id || !hj_get_str(line, "method", method, sizeof(method)) ||
@@ -113,7 +204,7 @@ int hifi_remote_handle(hifi_remote_t *r, const hifi_ops_t *ops, const char *msg,
 		st = reject(r, id, 401, "not for this board", out, cap);
 		goto done;
 	}
-	if (id <= r->last_id) {
+	if (id <= *last) {
 		st = reject(r, id, 409, "stale id", out, cap);
 		goto done;
 	}
@@ -121,7 +212,16 @@ int hifi_remote_handle(hifi_remote_t *r, const hifi_ops_t *ops, const char *msg,
 		st = reject(r, id, 409, "ts too far from the board's clock", out, cap);
 		goto done;
 	}
-	r->last_id = id; /* taken even if it fails below: a replay of it is still stale */
+	*last = id; /* taken even if it fails below: a replay of it is still stale */
+	/* pairing goes by its own line (hifi_remote_pair), never by a command */
+	if (!strncmp(path, "/api/v1/owner", 13) && (!path[13] || path[13] == '?')) {
+		st = reject(r, id, 403, "pairing goes by a pair line, not a command", out, cap);
+		goto done;
+	}
+	if (owner && !strncmp(path, "/api/v1/ota/", 12)) {
+		st = reject(r, id, 403, "firmware is uploaded over USB or by the Hive", out, cap);
+		goto done;
+	}
 
 	const char *braw = NULL;
 	size_t blen = 0;
@@ -141,7 +241,8 @@ int hifi_remote_handle(hifi_remote_t *r, const hifi_ops_t *ops, const char *msg,
 		goto done;
 	}
 	r->accepted++; /* counted once, as accepted or as rejected */
-	st = hifi_api_handle(ops, method, path, body, out + pre, cap - pre - 20);
+	st = hifi_api_handle_from(ops, owner ? HIFI_SRC_LAN : HIFI_SRC_TRUSTED, method, path, body, out + pre,
+				  cap - pre - 20);
 	size_t used = strlen(out);
 	snprintf(out + used, cap - used, ",\"status\":%d}", st);
 	free(body);

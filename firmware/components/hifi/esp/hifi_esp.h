@@ -70,6 +70,11 @@ void hifi_remote_start(const hifi_ops_t *ops); /* at init: the relay, SNTP and t
 void hifi_remote_status(hifi_remote_status_t *out);
 void hifi_remote_up(bool *configured, bool *up); /* the two bools of the status, light */
 int hifi_remote_set(const char *url, const char *user, const char *password, const char *prefix, const char *key);
+/* the owner (hifi_remote.h): a - + hold lets a phone pair for a minute, a
+ * long one forgets the paired phone; the LAN's /api/v1/owner */
+void hifi_remote_owner_window_open(void);
+void hifi_remote_owner_forget(void);
+int hifi_remote_owner_api(bool post, const char *body, char *out, size_t cap);
 void hifi_ota_status(hifi_ota_status_t *out);
 /* the remote link's state and counters into n (link_*, tx/rx bytes), and
  * when it first came up, ms from power-up (0: not yet) */

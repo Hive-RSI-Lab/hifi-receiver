@@ -268,6 +268,29 @@ the INA186 on `core`), Wi-Fi signal, heap and uptime. The relay status
 message carries the summary, so the Hive sees a box drop off, reboot or
 roll back without asking.
 
+### An owner: hifi.hivelab.ca
+
+Besides the Hive's key, a board trusts one owner key, the phone or browser
+that runs hifi.hivelab.ca. It is kept in NVS (`hifi_owner`).
+
+- **Pairing:** the site sends an unsigned line over the relay,
+  `{"pair":"<64 hex>","code":"123456"}`. The board takes it with the 6-digit
+  setup code (first pairing only, 10 tries) or, with no code, within 60 s of
+  holding − and + for 2 s. Replies: 200 `{"paired":true,"dev":"..."}`; 403
+  for no window, a wrong code, too many tries or a board already paired; 400
+  for a bad line. The same goes by `POST /api/v1/owner` on the LAN, and
+  `GET /api/v1/owner` shows `paired`, the setup code until it is used, and
+  the window's seconds left.
+- **Commands:** signed by the owner's key like the Hive's (ms-epoch ids, a
+  last id per key). They run as LAN calls: no `ota/`, no relay settings, no
+  `lab`, and no pairing by command.
+- **Forgetting:** hold − and + for 10 s (two notes down), or a factory reset.
+- **Status:** the relay status line carries `"owners":["<hex>"]`.
+- **Defaults:** a fresh board makes a random `hifi_relay_key` at first boot
+  and dials `wss://hifi.hivelab.ca/api/board/<dev>` unless
+  `HIFI_RELAY_URL` or NVS says otherwise; a board that already has a URL in
+  NVS (the lab boards) keeps it.
+
 ## The Hive's side
 
 - `python3 bench/bench.py remote list`: boards the broker has a status for.

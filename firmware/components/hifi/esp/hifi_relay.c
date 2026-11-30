@@ -44,9 +44,11 @@ static const char TAG[] = "hifi_remote";
 #ifndef HIFI_HIVE_PUBKEY
 #define HIFI_HIVE_PUBKEY ""
 #endif
-/* A relay compiled in, used until provisioning sets one in NVS */
+/* A relay compiled in, used until provisioning sets one in NVS; <dev> is
+ * the board's id. hifi.hivelab.ca is where the person's own page reaches the
+ * board (projects/hifi-site/CONTROL.md); a lab board's NVS names the bench. */
 #ifndef HIFI_RELAY_URL
-#define HIFI_RELAY_URL ""
+#define HIFI_RELAY_URL "wss://hifi.hivelab.ca/api/board/<dev>"
 #endif
 #ifndef HIFI_RELAY_USER
 #define HIFI_RELAY_USER ""
@@ -106,12 +108,39 @@ int hifi_remote_set(const char *u, const char *us, const char *pw, const char *p
 	return 0;
 }
 
+/* a URL's <dev> becomes the board's id */
+static void put_dev(char *u, size_t n) {
+	char *at = strstr(u, "<dev>");
+	if (!at) return;
+	char tail[128];
+	snprintf(tail, sizeof(tail), "%s", at + 5);
+	*at = '\0';
+	size_t used = strlen(u);
+	snprintf(u + used, n - used, "%s%s", rem.dev, tail);
+}
+
+/* the board's own key for a wss:// endpoint: made once, at the first boot
+ * that has none, so a relay that trusts the first key it sees for a board
+ * (hifi.hivelab.ca) knows it from then on */
+static void make_key(void) {
+	uint8_t b[32];
+	esp_fill_random(b, sizeof(b));
+	for (int i = 0; i < 32; i++) snprintf(key + 2 * i, 3, "%02x", b[i]);
+	memset(b, 0, sizeof(b));
+	if (config_set_value(NVS_TYPE_STR, "hifi_relay_key", key) != ESP_OK)
+		ESP_LOGW(TAG, "couldn't save the board's new key");
+	else
+		ESP_LOGI(TAG, "made the board's own relay key");
+}
+
 static void load_settings(void) {
 	load_str("hifi_relay_url", HIFI_RELAY_URL, url, sizeof(url));
+	put_dev(url, sizeof(url));
 	load_str("hifi_relay_user", HIFI_RELAY_USER, user, sizeof(user));
 	load_str("hifi_relay_pass", HIFI_RELAY_PASS, pass, sizeof(pass));
 	load_str("hifi_relay_prefix", "hifi", prefix, sizeof(prefix));
 	load_str("hifi_relay_key", "", key, sizeof(key));
+	if (!key[0]) make_key();
 	snprintf(topic_cmd, sizeof(topic_cmd), "%s/%s/cmd", prefix, rem.dev);
 	snprintf(topic_reply, sizeof(topic_reply), "%s/%s/reply", prefix, rem.dev);
 	snprintf(topic_status, sizeof(topic_status), "%s/%s/status", prefix, rem.dev);
@@ -135,6 +164,107 @@ void hifi_remote_status(hifi_remote_status_t *r) {
 	r->keys = rem.nkeys;
 	r->accepted = rem.accepted;
 	r->rejected = rem.rejected;
+}
+
+/* ------------------------------------------------------------------ the owner */
+
+/* rem's owner and pairing gate: the command worker, the relay task, the
+ * buttons and the local page all reach them */
+static SemaphoreHandle_t owner_mux;
+static void owner_lock(void) {
+	if (owner_mux) xSemaphoreTake(owner_mux, portMAX_DELAY);
+}
+static void owner_unlock(void) {
+	if (owner_mux) xSemaphoreGive(owner_mux);
+}
+
+/* at start: the paired key, or the setup code for the first pairing (made
+ * once; "-" once used, so it isn't made again until a factory reset) */
+static void owner_load(void) {
+	char hex[80], code[8];
+	uint8_t k[32];
+	load_str("hifi_owner", "", hex, sizeof(hex));
+	if (hifi_remote_parse_key(hex, k)) hifi_remote_set_owner(&rem, k);
+	load_str("hifi_setup_code", "", code, sizeof(code));
+	if (!code[0] && !rem.has_owner) {
+		snprintf(code, sizeof(code), "%06u", (unsigned) (esp_random() % 1000000));
+		config_set_value(NVS_TYPE_STR, "hifi_setup_code", code);
+	}
+	if (strlen(code) == 6 && strcmp(code, "-")) snprintf(rem.code, sizeof(rem.code), "%s", code);
+}
+
+/* after a pairing: the key kept, the code used up, the relay told */
+static void owner_saved(void) {
+	char hex[65];
+	hifi_remote_owner_hex(&rem, hex);
+	if (config_set_value(NVS_TYPE_STR, "hifi_owner", hex) != ESP_OK) ESP_LOGE(TAG, "couldn't save the owner's key");
+	config_set_value(NVS_TYPE_STR, "hifi_setup_code", "-");
+	ESP_LOGI(TAG, "paired with an owner (%.8s...)", hex);
+	announce = true;
+}
+
+static uint32_t ms_now(void) { return (uint32_t) (esp_timer_get_time() / 1000); }
+
+/* The buttons ask; the relay task and the command worker carry it out under
+ * the lock, so the power task that polls the buttons never waits on a
+ * command that is running. */
+static volatile bool window_req, forget_req;
+
+void hifi_remote_owner_window_open(void) { window_req = true; }
+void hifi_remote_owner_forget(void) { forget_req = true; }
+
+/* under owner_lock */
+static void owner_requests(void) {
+	if (forget_req) {
+		forget_req = false;
+		window_req = false; /* the long hold began as a short one */
+		if (rem.has_owner) {
+			hifi_remote_set_owner(&rem, NULL);
+			config_set_value(NVS_TYPE_STR, "hifi_owner", "");
+			ESP_LOGW(TAG, "owner forgotten (- and + held)");
+			announce = true;
+		}
+	}
+	if (window_req) {
+		window_req = false;
+		hifi_remote_owner_window(&rem, ms_now());
+		ESP_LOGI(TAG, "a phone may pair for %d s", HIFI_OWNER_WINDOW_MS / 1000);
+	}
+}
+
+/* GET/POST /api/v1/owner on the LAN (the board's own page) */
+int hifi_remote_owner_api(bool post, const char *body, char *out, size_t cap) {
+	owner_lock();
+	owner_requests();
+	uint32_t now = ms_now();
+	if (post) {
+		int st = hifi_remote_pair(&rem, body, strlen(body), now, out, cap);
+		if (st == 200) owner_saved();
+		owner_unlock();
+		/* the API's reply is the body alone */
+		const char *b = strstr(out, "\"body\":");
+		if (b) {
+			b += 7;
+			size_t n = strlen(b);
+			const char *end = strstr(b, ",\"status\":");
+			if (end) n = (size_t) (end - b);
+			memmove(out, b, n);
+			out[n] = '\0';
+		}
+		return st;
+	}
+	bool open = hifi_remote_window_open(&rem, now);
+	int left = open ? (int) ((rem.window_until_ms - now + 999) / 1000) : 0;
+	hj_t j;
+	hj_init(&j, out, cap);
+	hj_obj(&j, NULL);
+	hj_bool(&j, "paired", rem.has_owner);
+	/* the first pairing's code, for the setup page; gone once used */
+	hj_str(&j, "code", rem.code[0] && rem.code_fails < HIFI_OWNER_CODE_TRIES ? rem.code : NULL);
+	hj_int(&j, "window_s", left);
+	hj_obj_end(&j);
+	owner_unlock();
+	return 200;
 }
 
 /* ------------------------------------------------------------------ publishing */
@@ -167,7 +297,12 @@ static void publish_status(void) {
 	wifi_ap_record_t ap;
 	if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) rssi = ap.rssi;
 
-	char buf[384];
+	char owner[65];
+	owner_lock();
+	bool paired = hifi_remote_owner_hex(&rem, owner);
+	owner_unlock();
+
+	char buf[512];
 	hj_t j;
 	hj_init(&j, buf, sizeof(buf));
 	hj_obj(&j, NULL);
@@ -179,6 +314,9 @@ static void publish_status(void) {
 	if (rssi) hj_int(&j, "rssi", rssi);
 	else hj_null(&j, "rssi");
 	hj_int(&j, "uptime_s", esp_timer_get_time() / 1000000);
+	hj_arr(&j, "owners"); /* the paired phones' keys (not the Hive's) */
+	if (paired) hj_str(&j, NULL, owner);
+	hj_arr_end(&j);
 	hj_obj(&j, "ota");
 	hj_str(&j, "slot", o.slot);
 	hj_str(&j, "state", o.state);
@@ -245,7 +383,18 @@ static void worker(void *arg) {
 		char *out = heap_caps_malloc(cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 		if (!out) out = malloc(cap);
 		if (out) {
-			int st = hifi_remote_handle(&rem, ops, m.data, m.len, clock_s(), out, cap);
+			int st;
+			if (hifi_remote_is_pair(m.data, m.len)) {
+				owner_lock();
+				owner_requests();
+				st = hifi_remote_pair(&rem, m.data, m.len, ms_now(), out, cap);
+				if (st == 200) owner_saved();
+				owner_unlock();
+			} else {
+				owner_lock();
+				st = hifi_remote_handle(&rem, ops, m.data, m.len, clock_s(), out, cap);
+				owner_unlock();
+			}
 			publish(topic_reply, "reply", out, false);
 			if (st != 200) ESP_LOGW(TAG, "command answered %d", st);
 			free(out);
@@ -527,6 +676,11 @@ static void relay_task(void *arg) {
 			ws_bad = false;
 			load_settings();
 		}
+		if (window_req || forget_req) {
+			owner_lock();
+			owner_requests();
+			owner_unlock();
+		}
 		if (ws_on) connected = hifi_ws_up();
 		if (up && url[0] && !client && !ws_on && !ws_bad) {
 			if (!strncmp(url, "wss://", 6)) ws_start();
@@ -618,6 +772,8 @@ void hifi_remote_start(const hifi_ops_t *o) {
 	if (sodium_init() < 0) ESP_LOGE(TAG, "libsodium didn't start");
 	rem.verify = verify;
 	if (!hifi_remote_set_keys(&rem, HIFI_HIVE_PUBKEY)) ESP_LOGW(TAG, "no Hive key in this build: relay commands are refused");
+	owner_mux = xSemaphoreCreateMutex();
+	owner_load();
 
 	load_settings();
 

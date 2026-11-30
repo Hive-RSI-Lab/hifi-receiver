@@ -727,10 +727,18 @@ static bool pair_set(bool on) {
 static void pair_poll(uint32_t now) {
 	bool down = false, up = false;
 	hifi_bsp_vol_buttons(&down, &up);
+	static bool forgot;
 	if (hifi_combo_poll(&combo, down, up, now)) {
+		hifi_remote_owner_window_open(); /* hifi.hivelab.ca may pair a phone for a minute */
+		forgot = false;
 		bool ok = pair_set(true);
 		ESP_LOGI(TAG, "- and + held: %s", ok ? "pairing mode on" : "no Bluetooth to pair");
 		if (ok) control_seen_locked("button", "pair");
+	}
+	if (combo.fired && combo.both && !forgot && now - combo.since_ms >= HIFI_COMBO_FORGET_MS) {
+		forgot = true;
+		hifi_remote_owner_forget();
+		chime_request(HIFI_CHIME_DISCONNECT);
 	}
 	if (!bt_sink_discoverable) return;
 	LOCK();
@@ -1974,7 +1982,7 @@ const hifi_ops_t hifi_ops = {
 #endif
 #endif
 	.set_wifi = op_set_wifi, .remote_status = hifi_remote_status,
-	.remote_set = hifi_remote_set, .ota = &hifi_ota_session, .ota_status = hifi_ota_status,
+	.remote_set = hifi_remote_set, .owner = hifi_remote_owner_api, .ota = &hifi_ota_session, .ota_status = hifi_ota_status,
 	.diag = &hifi_diag_ops,
 	.wifi_scan = hifi_net_wifi_scan, .wifi_forget = hifi_net_wifi_forget,
 #if HIFI_ZONES > 1
