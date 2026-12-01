@@ -474,7 +474,7 @@ static void worker(void *arg) {
 				owner_unlock();
 			} else {
 				owner_lock();
-				st = hifi_remote_handle(&rem, ops, m.data, m.len, clock_s(), out, cap);
+				st = hifi_remote_handle(&rem, ops, m.data, m.len, clock_s(), NULL, out, cap);
 				owner_persist();
 				owner_unlock();
 			}
