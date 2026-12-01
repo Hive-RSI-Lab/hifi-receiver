@@ -313,6 +313,7 @@ static int r_info(const hifi_ops_t *ops, char *out, size_t cap) {
 	hj_str(&j, "name", i.name);
 	hj_str(&j, "mac", i.mac);
 	hj_str(&j, "hostname", i.hostname);
+	hj_str(&j, "relay_key_sha256", i.relay_key_sha256[0] ? i.relay_key_sha256 : NULL);
 	hj_int(&j, "flash_mb", i.flash_mb);
 	hj_int(&j, "psram_mb", i.psram_mb);
 	hj_obj(&j, "caps");
@@ -1303,6 +1304,9 @@ int hifi_api_handle_from(const hifi_ops_t *ops, hifi_src_t src, const char *meth
 	else if (!strcmp(route, "remote"))
 		status = lan && post ? error(out, cap, 403, "the relay is set over USB or by the Hive, not from the LAN")
 				     : r_remote(ops, post, body, out, cap);
+	else if (!strcmp(route, "owner"))
+		status = !ops->owner ? error(out, cap, 404, "no relay in this build")
+		       : get || post ? ops->owner(post, body, out, cap) : -1;
 	else if (!strcmp(route, "lab"))
 		status = !ops->lab ? error(out, cap, 404, "this build has no lab")
 			 : lan && post ? error(out, cap, 403, "lab runs are started over USB or by the Hive, not from the LAN")

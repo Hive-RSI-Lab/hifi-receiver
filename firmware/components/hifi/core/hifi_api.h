@@ -48,6 +48,9 @@ typedef struct {
 	char hostname[33];
 	int flash_mb, psram_mb;
 	hifi_caps_t caps;
+	/* hex SHA-256 of the board's relay key, as the relay hashes it, so the
+	 * Hive can claim the board on hifi.hivelab.ca; "" when there's none */
+	char relay_key_sha256[65];
 } hifi_info_t;
 
 typedef enum { HIFI_INPUT_STREAM = 0, HIFI_INPUT_DJ_DIRECT, HIFI_INPUT_LINE } hifi_input_t;
@@ -221,6 +224,9 @@ typedef struct {
 	void (*remote_status)(hifi_remote_status_t *out);
 	/* key: the board's own key for the Hive's wss:// endpoint (64 hex), or "" for MQTT */
 	int (*remote_set)(const char *url, const char *user, const char *password, const char *prefix, const char *key);
+	/* the owner pairing (hifi_remote.h): GET {"paired","code","window_s"}, POST
+	 * {"pair":"<hex>","code":"..."} under the same gate as the relay's line */
+	int (*owner)(bool post, const char *body, char *out, size_t cap);
 	hifi_ota_t *ota;   /* the update session, with the board's flash writes */
 	void (*ota_status)(hifi_ota_status_t *out);
 	/* the networks in range: how many it wrote, or -1 while the radio is busy */

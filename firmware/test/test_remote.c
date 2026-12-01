@@ -23,6 +23,10 @@
 /* RFC 8032 test 1's key: the bench's Python signer is tested on the same one */
 static const char *SEED_HEX __attribute__((unused)) = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
 static const char *PUB_HEX = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+/* RFC 8032 test 2's key stands in for the person's phone (the owner) */
+static const char *OWNER_SEED_HEX __attribute__((unused)) = "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb";
+static const char *OWNER_PUB_HEX = "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c";
+static bool as_owner; /* sign() signs with the owner's key while set */
 
 static void unhex(const char *h, uint8_t *out, size_t n) {
 	for (size_t i = 0; i < n; i++) sscanf(h + 2 * i, "%2hhx", &out[i]);
@@ -41,7 +45,7 @@ static bool verify(const uint8_t pub[32], const uint8_t *msg, size_t n, const ui
 
 static void sign(const uint8_t *msg, size_t n, uint8_t sig[64]) {
 	uint8_t seed[32];
-	unhex(SEED_HEX, seed, 32);
+	unhex(as_owner ? OWNER_SEED_HEX : SEED_HEX, seed, 32);
 	EVP_PKEY *k = EVP_PKEY_new_raw_private_key(EVP_PKEY_ED25519, NULL, seed, 32);
 	EVP_MD_CTX *c = EVP_MD_CTX_new();
 	size_t sl = 64;
@@ -67,7 +71,7 @@ static bool verify(const uint8_t pub[32], const uint8_t *msg, size_t n, const ui
 }
 static void sign(const uint8_t *msg, size_t n, uint8_t sig[64]) {
 	uint8_t pub[32];
-	unhex(PUB_HEX, pub, 32);
+	unhex(as_owner ? OWNER_PUB_HEX : PUB_HEX, pub, 32);
 	fake(pub, msg, n, sig);
 }
 #endif
@@ -1129,6 +1133,18 @@ static void test_remote(void) {
 	m = signed_msg("{\"v\":2,\"dev\":\"240ac4123456\",\"id\":1761700000600}");
 	CHECK(remote(m, 0) == 400);
 	free(m);
+	/* a signature over text that isn't a compact v1 line: never a command,
+	 * even when it parses as one */
+	m = signed_msg("{\"dev\":\"240ac4123456\",\"v\":1,\"id\":1761700000601,\"ts\":1761700000,\"method\":\"GET\",\"path\":\"/api/v1/info\",\"body\":null}");
+	CHECK(remote(m, 0) == 400);
+	CHECK_HAS(out, "not a v1 command");
+	free(m);
+	m = signed_msg(" {\"v\":1,\"dev\":\"240ac4123456\",\"id\":1761700000602,\"ts\":1761700000,\"method\":\"GET\",\"path\":\"/api/v1/info\",\"body\":null}");
+	CHECK(remote(m, 0) == 400);
+	free(m);
+	m = signed_msg("{\"v\": 1,\"dev\":\"240ac4123456\",\"id\":1761700000603,\"ts\":1761700000,\"method\":\"GET\",\"path\":\"/api/v1/info\",\"body\":null}");
+	CHECK(remote(m, 0) == 400);
+	free(m);
 	CHECK(rem.accepted == 3 && rem.rejected >= 8);
 
 	/* ids out of a uint64's range, before any signature is checked: no
@@ -1159,6 +1175,274 @@ static void test_remote(void) {
 	CHECK(strlen(small) < sizeof(small));
 	CHECK(rem.accepted == acc && rem.rejected == rej + 1); /* counted once, as rejected */
 	free(m);
+}
+
+/* the person's phone, paired through hifi.hivelab.ca: its own key and id
+ * clock, and only what the home Wi-Fi may do */
+static void test_owner(void) {
+	memset(&rem, 0, sizeof(rem));
+	snprintf(rem.dev, sizeof(rem.dev), "240ac4123456");
+	rem.verify = verify;
+	uint8_t ok[32];
+	CHECK(!hifi_remote_parse_key("zz", ok));
+	CHECK(!hifi_remote_parse_key(NULL, ok));
+	CHECK(hifi_remote_parse_key(OWNER_PUB_HEX, ok));
+	const char *info = "{\"v\":1,\"dev\":\"240ac4123456\",\"id\":1761700000123,\"ts\":1761700000,\"method\":\"GET\",\"path\":\"/api/v1/info\",\"body\":null}";
+
+	const int64_t T = 1761700000;
+	as_owner = true;
+	char *m = signed_msg(info);
+	CHECK(remote(m, T) == 401); /* not paired yet */
+	hifi_remote_set_owner(&rem, ok);
+	CHECK(rem.save & HIFI_REMOTE_SAVE_OWNER_ID); /* a new owner's ids start again, written down */
+	rem.save = 0;
+	CHECK(remote(m, 0) == 409); /* the board's clock isn't set: the owner waits */
+	CHECK_HAS(out, "clock");
+	CHECK(rem.owner_last_id == 0);
+	CHECK(remote(m, T) == 200); /* an owner alone is enough, even with no Hive key */
+	CHECK(rem.owner_last_id == 1761700000123ull && rem.last_id == 0);
+	CHECK(rem.owner_id_saved == 1761700000123ull && (rem.save & HIFI_REMOTE_SAVE_OWNER_ID)); /* the first one is written down */
+	rem.save = 0;
+	CHECK(remote(m, T) == 409);
+	free(m);
+
+	/* the Hive's own clock is apart: its command with a smaller id still runs */
+	CHECK(hifi_remote_set_keys(&rem, PUB_HEX) == 1);
+	as_owner = false;
+	m = signed_msg("{\"v\":1,\"dev\":\"240ac4123456\",\"id\":5,\"ts\":1761700000,\"method\":\"GET\",\"path\":\"/api/v1/info\",\"body\":null}");
+	CHECK(remote(m, T) == 200);
+	CHECK(rem.last_id == 5 && rem.owner_last_id == 1761700000123ull);
+	free(m);
+
+	/* the owner may not set the relay, start lab runs or upload firmware */
+	as_owner = true;
+	m = signed_msg("{\"v\":1,\"dev\":\"240ac4123456\",\"id\":1761700000200,\"ts\":1761700000,\"method\":\"POST\",\"path\":\"/api/v1/remote\",\"body\":{\"url\":\"wss://evil.example/x\"}}");
+	CHECK(remote(m, T) == 403);
+	CHECK(relay_url[0] != 'w' || !strstr(relay_url, "evil"));
+	free(m);
+	m = signed_msg("{\"v\":1,\"dev\":\"240ac4123456\",\"id\":1761700000300,\"ts\":1761700000,\"method\":\"POST\",\"path\":\"/api/v1/ota/begin\",\"body\":{\"size\":1000}}");
+	CHECK(remote(m, T) == 403);
+	CHECK_HAS(out, "firmware is uploaded");
+	free(m);
+	m = signed_msg("{\"v\":1,\"dev\":\"240ac4123456\",\"id\":1761700000350,\"ts\":1761700000,\"method\":\"POST\",\"path\":\"/api/v1/owner\",\"body\":{\"pair\":\"00\"}}");
+	CHECK(remote(m, T) == 403);
+	CHECK_HAS(out, "pair line");
+	free(m);
+	/* but the person's controls work */
+	m = signed_msg("{\"v\":1,\"dev\":\"240ac4123456\",\"id\":1761700000400,\"ts\":1761700000,\"method\":\"GET\",\"path\":\"/api/v1/state\",\"body\":null}");
+	CHECK(remote(m, T) == 200);
+	free(m);
+
+	/* ids are written down only every HIFI_OWNER_ID_STEP ms of them */
+	CHECK(rem.owner_id_saved == 1761700000123ull && !(rem.save & HIFI_REMOTE_SAVE_OWNER_ID));
+	m = signed_msg("{\"v\":1,\"dev\":\"240ac4123456\",\"id\":1761700020000,\"ts\":1761700020,\"method\":\"GET\",\"path\":\"/api/v1/state\",\"body\":null}");
+	CHECK(remote(m, T + 20) == 200);
+	CHECK(rem.owner_id_saved == 1761700020000ull && (rem.save & HIFI_REMOTE_SAVE_OWNER_ID));
+	rem.save = 0;
+	char *later = signed_msg("{\"v\":1,\"dev\":\"240ac4123456\",\"id\":1761700025000,\"ts\":1761700025,\"method\":\"GET\",\"path\":\"/api/v1/state\",\"body\":null}");
+	CHECK(remote(later, T + 25) == 200);
+	CHECK(rem.owner_id_saved == 1761700020000ull && !rem.save);
+	/* a restart: the ids clear, then the written one comes back; a command
+	 * taken before the restart is stale after it, even one never written */
+	hifi_remote_set_owner(&rem, ok);
+	hifi_remote_owner_resume(&rem, 1761700020000ull);
+	rem.save = 0;
+	CHECK(remote(m, T + 30) == 409);
+	CHECK(remote(later, T + 30) == 409);
+	CHECK_HAS(out, "stale id");
+	free(m);
+	free(later);
+	m = signed_msg("{\"v\":1,\"dev\":\"240ac4123456\",\"id\":1761700040000,\"ts\":1761700040,\"method\":\"GET\",\"path\":\"/api/v1/state\",\"body\":null}");
+	CHECK(remote(m, T + 40) == 200); /* a new one runs */
+	free(m);
+	hifi_remote_owner_resume(&rem, 0); /* nothing written yet: from 0 */
+	CHECK(rem.owner_last_id == 0);
+
+	/* unpaired: the old phone's commands stop working */
+	hifi_remote_set_owner(&rem, NULL);
+	m = signed_msg("{\"v\":1,\"dev\":\"240ac4123456\",\"id\":1761700000500,\"ts\":1761700000,\"method\":\"GET\",\"path\":\"/api/v1/info\",\"body\":null}");
+	CHECK(remote(m, T) == 401);
+	free(m);
+	as_owner = false;
+}
+
+static int pair(const char *line, uint64_t now) {
+	return hifi_remote_pair(&rem, line, strlen(line), now, out, sizeof(out));
+}
+
+static void test_pair(void) {
+	memset(&rem, 0, sizeof(rem));
+	snprintf(rem.dev, sizeof(rem.dev), "240ac4123456");
+	rem.verify = verify;
+	snprintf(rem.code, sizeof(rem.code), "482913");
+	char line[256], hex[65], want[64];
+	/* nesting past HJ_READ_DEPTH is refused, not followed down the stack:
+	 * these lines come in unsigned */
+	{
+		static char deep[1024];
+		int n = snprintf(deep, sizeof(deep), "{\"pair\":");
+		for (int i = 0; i < 400; i++) deep[n++] = '[';
+		for (int i = 0; i < 400; i++) deep[n++] = ']';
+		snprintf(deep + n, sizeof(deep) - n, "}");
+		CHECK(!hj_valid_object(deep));
+		CHECK(!hifi_remote_is_pair(deep, strlen(deep)));
+		CHECK(hifi_remote_reply_cap(deep, strlen(deep)) > 0);
+		CHECK(!hj_valid_object("{\"a\":[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]}")); /* 16 deep under the top */
+		CHECK(hj_valid_object("{\"a\":[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]}")); /* 15 is fine */
+	}
+	CHECK(!hifi_remote_owner_hex(&rem, hex) && !hex[0]);
+
+	CHECK(hifi_remote_is_pair("{\"pair\":\"ab\"}", strlen("{\"pair\":\"ab\"}")));
+	CHECK(hifi_remote_is_pair("{\"pair\":\"ab\"}\n", strlen("{\"pair\":\"ab\"}\n")));
+	CHECK(!hifi_remote_is_pair("{\"v\":1}\nsig", strlen("{\"v\":1}\nsig"))); /* a signed command */
+	CHECK(!hifi_remote_is_pair("{\"pair\":\"ab\"}\nsig", strlen("{\"pair\":\"ab\"}\nsig")));
+	CHECK(!hifi_remote_is_pair("", 0));
+	CHECK(pair("{\"v\":1}", 1000) == 400);
+
+	/* no code, no window: refused */
+	snprintf(line, sizeof(line), "{\"pair\":\"%s\",\"id\":7}", OWNER_PUB_HEX);
+	CHECK(pair(line, 1000) == 403);
+	CHECK_HAS(out, "hold - and +");
+	CHECK_HAS(out, "\"id\":7");
+	CHECK(!rem.has_owner);
+	/* a bad key */
+	CHECK(pair("{\"pair\":\"12zz\",\"code\":\"482913\"}", 1000) == 400);
+	CHECK(!rem.has_owner);
+	/* wrong codes count; a short or long one never matches */
+	snprintf(line, sizeof(line), "{\"pair\":\"%s\",\"code\":\"482914\"}", OWNER_PUB_HEX);
+	CHECK(pair(line, 1000) == 403);
+	CHECK_HAS(out, "wrong code");
+	snprintf(line, sizeof(line), "{\"pair\":\"%s\",\"code\":\"48291\"}", OWNER_PUB_HEX);
+	CHECK(pair(line, 1000) == 403);
+	snprintf(line, sizeof(line), "{\"pair\":\"%s\",\"code\":\"4829130\"}", OWNER_PUB_HEX);
+	CHECK(pair(line, 1000) == 403);
+	CHECK(rem.code_fails == 3 && !rem.has_owner);
+	/* the right code pairs, and is used up */
+	snprintf(line, sizeof(line), "{\"pair\":\"%s\",\"code\":\"482913\",\"id\":9}", OWNER_PUB_HEX);
+	CHECK(pair(line, 1000) == 200);
+	CHECK_HAS(out, "\"paired\":true");
+	CHECK_HAS(out, "\"id\":9");
+	CHECK(rem.has_owner && !rem.code[0]);
+	CHECK(hifi_remote_owner_hex(&rem, hex));
+	CHECK_STR(hex, OWNER_PUB_HEX);
+	/* the paired key's commands run */
+	as_owner = true;
+	char *m = signed_msg("{\"v\":1,\"dev\":\"240ac4123456\",\"id\":1761700000123,\"ts\":1761700000,\"method\":\"GET\",\"path\":\"/api/v1/info\",\"body\":null}");
+	CHECK(remote(m, 1761700000) == 200);
+	free(m);
+	as_owner = false;
+
+	/* the same code again (someone else's key): it is gone */
+	snprintf(line, sizeof(line), "{\"pair\":\"%s\",\"code\":\"482913\"}", PUB_HEX);
+	CHECK(pair(line, 2000) == 403);
+	CHECK_HAS(out, "is paired");
+	CHECK(hifi_remote_owner_hex(&rem, hex) && !strcmp(hex, OWNER_PUB_HEX));
+
+	/* a - + hold opens a 30 s window: a new key is held for all of it, then
+	 * taken when sent again after it closes */
+	const uint64_t t0 = 0xFFFFF000u; /* past where a 32-bit ms clock wraps */
+	const uint64_t W = HIFI_OWNER_WINDOW_MS;
+	hifi_remote_owner_window(&rem, t0);
+	CHECK(hifi_remote_window_open(&rem, t0 + W - 1));
+	snprintf(line, sizeof(line), "{\"pair\":\"%s\",\"id\":11}", PUB_HEX);
+	CHECK(pair(line, t0 + 5000) == 202);
+	snprintf(want, sizeof(want), "\"wait_ms\":%u", (unsigned) (W - 5000));
+	CHECK_HAS(out, want);
+	CHECK_HAS(out, "\"id\":11");
+	CHECK(hifi_remote_owner_hex(&rem, hex) && !strcmp(hex, OWNER_PUB_HEX)); /* not yet */
+	CHECK(hifi_remote_window_open(&rem, t0 + W - 1)); /* the window isn't cut short */
+	CHECK(pair(line, t0 + W - 2000) == 202); /* again, too soon: still held */
+	CHECK_HAS(out, "\"wait_ms\":2000");
+	CHECK(pair(line, t0 + W) == 200);
+	CHECK_HAS(out, "\"paired\":true");
+	CHECK(hifi_remote_owner_hex(&rem, hex) && !strcmp(hex, PUB_HEX));
+	CHECK(!rem.window && !rem.pending);
+	snprintf(line, sizeof(line), "{\"pair\":\"%s\"}", OWNER_PUB_HEX);
+	CHECK(pair(line, t0 + W + 1000) == 403);
+	CHECK(hifi_remote_owner_hex(&rem, hex) && !strcmp(hex, PUB_HEX));
+
+	/* a stranger who asks first, even at once, can't take it from a person
+	 * who asks late in the window: both are refused and the window shut */
+	char other[256];
+	snprintf(other, sizeof(other), "{\"pair\":\"%s\"}", PUB_HEX);
+	hifi_remote_owner_window(&rem, 100);
+	CHECK(pair(other, 100) == 202);
+	CHECK(pair(line, 100 + W - 1) == 403);
+	CHECK_HAS(out, "two keys");
+	CHECK(!hifi_remote_window_open(&rem, 100 + W - 1) && !rem.pending);
+	CHECK(pair(other, 100 + W) == 403);
+	CHECK(pair(line, 100 + W) == 403);
+	CHECK(hifi_remote_owner_hex(&rem, hex) && !strcmp(hex, PUB_HEX));
+	/* this one first, the other at once after */
+	hifi_remote_owner_window(&rem, 400);
+	CHECK(pair(line, 500) == 202);
+	CHECK(pair(other, 600) == 403);
+	CHECK(pair(line, 400 + W) == 403);
+	CHECK(hifi_remote_owner_hex(&rem, hex) && !strcmp(hex, PUB_HEX));
+	/* the other key first, then this one after the window closed but before
+	 * the take: still both refused */
+	hifi_remote_owner_window(&rem, 1000);
+	CHECK(pair(other, 1100) == 202);
+	CHECK(pair(line, 1000 + W + 500) == 403);
+	CHECK_HAS(out, "two keys");
+	CHECK(pair(other, 1000 + W + 600) == 403);
+	CHECK(hifi_remote_owner_hex(&rem, hex) && !strcmp(hex, PUB_HEX));
+	/* a held key not sent again in time is dropped */
+	hifi_remote_owner_window(&rem, 5000);
+	CHECK(pair(line, 5000) == 202);
+	CHECK(pair(line, 5000 + W + HIFI_OWNER_TAKE_MS) == 403);
+	CHECK(!rem.pending);
+	CHECK(hifi_remote_owner_hex(&rem, hex) && !strcmp(hex, PUB_HEX));
+	/* a new hold starts a new race */
+	hifi_remote_owner_window(&rem, 9000);
+	CHECK(pair(other, 9000) == 202);
+	hifi_remote_owner_window(&rem, 9500);
+	CHECK(!rem.pending);
+	CHECK(pair(line, 9600) == 202);
+	CHECK(pair(line, 9500 + W) == 200);
+	CHECK(hifi_remote_owner_hex(&rem, hex) && !strcmp(hex, OWNER_PUB_HEX));
+	/* the window closes on time */
+	hifi_remote_owner_window(&rem, 50000);
+	CHECK(pair(line, 50000 + W) == 403);
+	CHECK(!hifi_remote_window_open(&rem, 50000));
+	/* on a clock past 2^32 ms (49.7 days up) a window long closed stays closed */
+	hifi_remote_owner_window(&rem, 1000);
+	CHECK(!hifi_remote_window_open(&rem, 1000 + 0x100000000ull));
+
+	/* ten wrong codes lock the code out, the right one too, and they are
+	 * marked to be written down; a hold still pairs */
+	memset(&rem, 0, sizeof(rem));
+	snprintf(rem.dev, sizeof(rem.dev), "240ac4123456");
+	snprintf(rem.code, sizeof(rem.code), "000111");
+	snprintf(line, sizeof(line), "{\"pair\":\"%s\",\"code\":\"999999\"}", OWNER_PUB_HEX);
+	CHECK(pair(line, 1) == 403 && rem.code_fails == 1 && (rem.save & HIFI_REMOTE_SAVE_CODE_FAILS));
+	for (int i = 1; i < HIFI_OWNER_CODE_TRIES; i++) CHECK(pair(line, 1) == 403);
+	snprintf(line, sizeof(line), "{\"pair\":\"%s\",\"code\":\"000111\"}", OWNER_PUB_HEX);
+	CHECK(pair(line, 1) == 403);
+	CHECK_HAS(out, "too many");
+	CHECK(!rem.has_owner);
+	hifi_remote_owner_window(&rem, 10);
+	CHECK(pair(line, 20) == 202);
+	CHECK(pair(line, 10 + W) == 200 && rem.has_owner);
+
+	/* a key held and dropped doesn't stop the setup code; and the right code
+	 * pairs even while a stranger's key is held */
+	memset(&rem, 0, sizeof(rem));
+	snprintf(rem.dev, sizeof(rem.dev), "240ac4123456");
+	snprintf(rem.code, sizeof(rem.code), "000111");
+	hifi_remote_owner_window(&rem, 10);
+	CHECK(pair(other, 10) == 202);
+	CHECK(pair(line, 10 + W + HIFI_OWNER_TAKE_MS + 1) == 200); /* long after: the stale key is gone */
+	CHECK(hifi_remote_owner_hex(&rem, hex) && !strcmp(hex, OWNER_PUB_HEX));
+	memset(&rem, 0, sizeof(rem));
+	snprintf(rem.dev, sizeof(rem.dev), "240ac4123456");
+	snprintf(rem.code, sizeof(rem.code), "000111");
+	hifi_remote_owner_window(&rem, 10);
+	CHECK(pair(other, 10) == 202);
+	CHECK(pair(line, 20) == 200); /* inside the window */
+	CHECK(hifi_remote_owner_hex(&rem, hex) && !strcmp(hex, OWNER_PUB_HEX) && !rem.pending && !rem.window);
+	CHECK(pair(other, 10 + W) == 403); /* the stranger's held key went with it */
+	CHECK(hifi_remote_owner_hex(&rem, hex) && !strcmp(hex, OWNER_PUB_HEX));
 }
 
 static void test_trial(void) {
@@ -1288,6 +1572,8 @@ int main(int argc, char **argv) {
 	test_ws_drop();
 	test_ws_frames();
 	test_remote();
+	test_owner();
+	test_pair();
 	test_trial();
 	test_restart_hold();
 	test_boot_heap();

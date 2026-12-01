@@ -51,6 +51,7 @@ int hifi_net_wifi_forget(void);
 int hifi_net_update_check(hifi_update_offer_t *out, const char **err);
 int hifi_net_update_start(const char *url, const char *sha256, bool need_sig, const char **err);
 void hifi_net_update_status(hifi_update_status_t *out);
+void hifi_net_find_start(void); /* hifi.ihsan.cc lists this board to its own network */
 esp_err_t hifi_net_upload_handler(httpd_req_t *req); /* POST /api/v1/update/upload */
 
 /* hifi_listen_esp.c: "cannot open the home network" (core/hifi_listen.h) */
@@ -69,6 +70,13 @@ void hifi_remote_start(const hifi_ops_t *ops); /* at init: the relay, SNTP and t
 void hifi_remote_status(hifi_remote_status_t *out);
 void hifi_remote_up(bool *configured, bool *up); /* the two bools of the status, light */
 int hifi_remote_set(const char *url, const char *user, const char *password, const char *prefix, const char *key);
+/* the owner (hifi_remote.h): a - + hold lets a phone pair for a minute, a
+ * long one forgets the paired phone; the LAN's /api/v1/owner */
+void hifi_remote_owner_window_open(void);
+void hifi_remote_owner_forget(void);
+/* hex SHA-256 of the relay key (/api/v1/info), "" before the relay starts */
+void hifi_remote_key_hash(char out[65]);
+int hifi_remote_owner_api(bool post, const char *body, char *out, size_t cap);
 void hifi_ota_status(hifi_ota_status_t *out);
 /* the remote link's state and counters into n (link_*, tx/rx bytes), and
  * when it first came up, ms from power-up (0: not yet) */

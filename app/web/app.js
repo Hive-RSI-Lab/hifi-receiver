@@ -56,6 +56,10 @@ const JOIN_SAME_MS = 10000; // re-joining the network it is on: on it this long 
 const JOIN_KEEP_MS = 300000; // then the page forgets the join
 
 const $ = (sel, el = document) => el.querySelector(sel);
+// The board's replies aren't signed (over the relay they pass through a server), so a value is only used as
+// what it should be: a number that isn't a finite number is missing, and text that goes into markup is escaped.
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 // h('div.card', {onclick}, child, ...) -> element
 function h(tag, attrs, ...kids) {
@@ -118,13 +122,15 @@ function throttled(fn, ms = 150) {
   };
 }
 
-function slider({ show, ...attrs }, send) {
-  const out = throttled(send);
+// live: false sends only when let go (the equaliser: each change re-tunes the
+// filters on the audio path, and a stream of them while dragging stalled playback).
+function slider({ show, live = true, ...attrs }, send) {
+  const out = live ? throttled(send) : () => {};
   return h('input', { type: 'range', ...attrs,
     onpointerdown: () => { holding = true; },
     onpointerup: () => { holding = false; },
     onpointercancel: () => { holding = false; },
-    oninput: (e) => { out(+e.target.value); if (show) show(+e.target.value); },
+    oninput: (e) => { out(+e.target.value); if (show) show(+e.target.value, e.target); },
     onchange: (e) => { holding = false; send(+e.target.value); } });
 }
 
@@ -150,8 +156,8 @@ const H = [];          // [t ms, in W, out W, budget W, VBUS V, RSSI dBm, free h
 function remember(st) {
   const g = st.governor || {}, t = Date.now();
   if (g.in_w == null || (H.length && t - H[H.length - 1][0] < POLL_MS / 2)) return;  // a write's reply right after a poll
-  H.push([t, g.in_w, g.out_w, g.budget_w, st.power && st.power.vbus_v, st.net && st.net.rssi,
-    st.sys && st.sys.heap_free, g.limiting ? 1 : 0]);
+  H.push([t, num(g.in_w), num(g.out_w), num(g.budget_w), st.power && num(st.power.vbus_v), st.net && num(st.net.rssi),
+    st.sys && num(st.sys.heap_free), g.limiting ? 1 : 0]);
   if (H.length > HIST_N) H.shift();
 }
 
@@ -162,9 +168,9 @@ const niceTop = (v) => [5, 10, 15, 20, 30, 40, 60, 80, 100, 150, 200, 300].find(
 const yOf = (v, lo, hi, ht) => (ht - 1 - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo) * (ht - 2)).toFixed(1);
 const level = (v, lo, hi, w, ht) => (v != null && v > lo && v < hi ? `M0 ${yOf(v, lo, hi, ht)}H${w}` : '');
 const ago = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? s + ' s ago' : `${Math.floor(s / 60)} min ${s % 60} s ago`; };
-const fx = (v, d = 1) => (v == null ? '–' : v.toFixed(d));
-const dbm = (v) => (v == null ? '–' : '−' + Math.abs(Math.round(v)));
-const kb = (v) => (v == null ? '–' : String(Math.round(v / 1024)));
+const fx = (v, d = 1) => (num(v) == null ? '–' : v.toFixed(d));
+const dbm = (v) => (num(v) == null ? '–' : '−' + Math.abs(Math.round(v)));
+const kb = (v) => (num(v) == null ? '–' : String(Math.round(v / 1024)));
 
 // column k of H over the last `span` ms to `now`, in a w x ht box; fill: also the area under it
 function trace(k, lo, hi, w, ht, now, span, fill) {
@@ -186,8 +192,9 @@ function trace(k, lo, hi, w, ht, now, span, fill) {
   return fill ? [d, a] : d;
 }
 
+// the only markup built from the board's numbers: the label is escaped and the paths are made of toFixed numbers
 function chart(w, ht, label, paths) {
-  return `<svg viewBox="0 0 ${w} ${ht}" preserveAspectRatio="none" style="height:${ht}px" role="img" aria-label="${label}">` +
+  return `<svg viewBox="0 0 ${w} ${ht}" preserveAspectRatio="none" style="height:${ht}px" role="img" aria-label="${esc(label)}">` +
     paths.filter((p) => p[0]).map(([d, c]) => `<path class="${c}" d="${d}"/>`).join('') +
     `<path class="z" d="M0 ${ht - 0.5}H${w}"/></svg>`;
 }
@@ -201,9 +208,9 @@ const ICON = {
 function powerCard() {
   const p = S.power, g = S.governor, c = p.contract || {};
   if (p.state !== 'on') return null;  // powerNotice says why the speakers are off
-  const now = Date.now(), last = H[H.length - 1], bud = g.budget_w;
-  const sag = online && c.v && p.vbus_v != null && p.vbus_v < 0.9 * c.v;
-  const lim = online && g.limiting && g.gain_db < -0.5 && g.reason !== 'heat' && g.reason !== 'amp_hot';
+  const now = Date.now(), last = H[H.length - 1], bud = num(g.budget_w);
+  const sag = online && num(c.v) && num(p.vbus_v) != null && p.vbus_v < 0.9 * c.v;
+  const lim = online && g.limiting && num(g.gain_db) != null && g.gain_db < -0.5 && g.reason !== 'heat' && g.reason !== 'amp_hot';
   const msg = lim ? ['lim', 'Limiting.', `Volume turned down ${(-g.gain_db).toFixed(1)} dB to stay within the ${Math.round(c.w)} W charger.`]
     : sag ? ['bad', 'Supply sagging.', `${p.vbus_v.toFixed(1)} V from a ${c.v} V charger. Use a stronger charger or turn it down.`] : null;
   let peak = 0;
@@ -235,7 +242,7 @@ let pickF = null;  // where on the graphs the pointer is (0 to 1 across), or nul
 function diagGraphs() {
   if (!H.length) return null;
   const now = Date.now(), sp = DIAG_SPAN, W = 358, L = H[H.length - 1], c = S.power.contract || {};
-  const bud = S.governor.budget_w, n = (t) => (online ? t : '–');
+  const bud = num(S.governor.budget_w), n = (t) => (online ? t : '–');
   let pk = 0, hk = 0, vlo = 99, vhi = 0, lim = '';
   for (const r of H) {
     if (r[0] < now - sp) continue;
@@ -679,6 +686,18 @@ function zoneB() {
 
 // ---- Sound --------------------------------------------------------------
 
+// One equaliser change in flight at a time; taps made meanwhile collapse into
+// the newest, sent when the board answers (it serves one request at a time).
+let eqBusy = false, eqNext = null;
+async function sendEq(gains) {
+  eqNext = gains.slice();
+  if (eqBusy) return;
+  eqBusy = true;
+  try {
+    while (eqNext) { const g = eqNext; eqNext = null; await set('eq', { gains: g }); }
+  } finally { eqBusy = false; }
+}
+
 function pageSound() {
   const a = S.audio, c = I.caps;
   const fmt = (f) => (f >= 1000 ? f / 1000 + 'k' : String(f));
@@ -688,11 +707,12 @@ function pageSound() {
     a.input === 'dj_direct' && h('div.card.warn', {}, 'DJ direct is on, so the line in skips the EQ and sub settings.'),
     h('div.card', {}, h('h2', {}, 'Equaliser'),
       h('div.chips', {}, Object.keys(EQ_PRESETS).map((k) => h('button', { className: preset === k ? 'on' : '',
-        onclick: () => set('eq', { gains: EQ_PRESETS[k] }) }, k))),
+        onclick: () => sendEq(EQ_PRESETS[k]) }, k))),
       h('div.eq', { style: 'margin-top:14px' }, c.eq_bands.map((f, i) => h('label', {},
         h('span', {}, (gains[i] > 0 ? '+' : '') + gains[i]),
-        slider({ min: c.eq_min, max: c.eq_max, step: 1, value: gains[i], 'aria-label': fmt(f) + ' Hz' },
-          (v) => { gains[i] = v; set('eq', { gains }); }),
+        slider({ min: c.eq_min, max: c.eq_max, step: 1, value: gains[i], live: false, 'aria-label': fmt(f) + ' Hz',
+          show: (v, el) => { el.previousSibling.textContent = (v > 0 ? '+' : '') + v; } },
+          (v) => { gains[i] = v; sendEq(gains); }),
         fmt(f))))),
     subCard(),
     c.channel && channelCard(),

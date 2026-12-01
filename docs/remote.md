@@ -84,7 +84,10 @@ lower-case hex without colons (`240ac4123456`).
 | `<prefix>/<dev>/event` | board, QoS 1 | `{"event": "boot" \| "ota_valid" \| "rolled_back" \| "ota_failed", ...}` |
 
 **A command** is two lines: the JSON envelope, then the base64 Ed25519
-signature of exactly the first line's bytes.
+signature of exactly the first line's bytes. The first line must start
+with exactly `{"v":1,` (compact JSON, `v` first), or the board answers 400
+whatever the signature: so a signature a key made over anything else (the
+site's sign-in string) can never pass as a command.
 
 ```
 {"v":1,"dev":"240ac4123456","id":1761700000123,"ts":1761700000,"method":"POST","path":"/api/v1/tone","body":{"type":"sine","freq_hz":1000,"level_dbfs":-30}}
@@ -267,6 +270,60 @@ state, amp fault/clip/latched, the governor's input estimate (measured by
 the INA186 on `core`), Wi-Fi signal, heap and uptime. The relay status
 message carries the summary, so the Hive sees a box drop off, reboot or
 roll back without asking.
+
+### An owner: hifi.hivelab.ca
+
+Besides the Hive's key, a board trusts one owner key, the phone or browser
+that runs hifi.hivelab.ca. It is kept in NVS (`hifi_owner`).
+
+- **Pairing:** the site sends an unsigned line over the relay,
+  `{"pair":"<64 hex>","code":"123456"}`. The board takes it at once with the
+  6-digit setup code (first pairing only; 10 wrong tries in all, counted
+  across restarts in `hifi_code_fails`; after that each power-up gives the
+  code one more try, and a hold always pairs). A wrong code sent during a
+  hold's window is answered 403 and counts as a try. With no code
+  it needs the window that holding − and + for 2 s opens (30 s), in two
+  steps, so someone sending pair lines on the off chance can't win the
+  person's window: the first line in the window holds the key and answers
+  202 `{"pairing":true,"wait_ms":N}`, N the window's time left (the window
+  isn't cut short); the same line sent again after `wait_ms` (within 60 s)
+  is taken. A line from any other key before that refuses both and closes
+  the window (403 "two keys tried to pair"): hold − and + again. So a key is
+  taken only if it was the one key that asked in the whole window: a
+  stranger can spoil a hold but not take it. The page should send its line
+  as soon as the person has held the buttons, and keep sending it on each
+  202 until it gets an answer that isn't 202. A held key that isn't sent
+  again in time is dropped and blocks nothing. Replies: 200
+  `{"paired":true,"dev":"..."}` (sent only once the key is in flash; 500
+  if it can't be written, and the board is as it was before the line); 202 wait and send again; 403 for no window, two
+  keys, a wrong code, too many tries or a board already paired; 400 for a
+  bad line. The same goes by `POST /api/v1/owner` on the LAN, and
+  `GET /api/v1/owner` shows `paired`, the setup code until it is used, and
+  the window's seconds left.
+- **Commands:** signed by the owner's key like the Hive's, with ids that are
+  the page's clock in ms and a last id of their own. They run as LAN calls:
+  no `ota/`, no relay settings, no `lab`, and no pairing by command. They
+  wait for the board's clock (SNTP): until it is set they get 409, so the
+  `ts` check always holds for them. Every 10 s of ids the board writes the
+  newest down (`hifi_owner_id`), and after a restart it counts every id up
+  to that plus 10 s as stale, so a command taken before a restart can't be
+  sent again after it (so for up to 10 s after the last command before a
+  restart, the page's commands get 409 "stale id"; one sent again a few
+  seconds later goes through). The owner's values (`hifi_owner`,
+  `hifi_owner_id`, `hifi_code_fails`, `hifi_setup_code`) are written
+  straight to flash, not on the settings' 1 s timer, and a reboot command
+  waits for pending settings before it restarts.
+- JSON read by the board, signed or not, may nest 16 deep at most.
+- **Forgetting:** hold − and + for 10 s (two notes down), or a factory reset.
+- **Status:** the relay status line carries `"owners":["<hex>"]`.
+- **Defaults:** a fresh board makes a random `hifi_relay_key` at first boot
+  and dials `wss://hifi.hivelab.ca/api/board/<dev>` unless
+  `HIFI_RELAY_URL` or NVS says otherwise; a board that already has a URL in
+  NVS (the lab boards) keeps it.
+- **Claiming:** `/api/v1/info` shows `relay_key_sha256` (also printed once
+  in the boot log), the hash the relay checks the board's key against. The
+  Hive claims a board with it on the bench, so a stranger can't take its id
+  first.
 
 ## The Hive's side
 

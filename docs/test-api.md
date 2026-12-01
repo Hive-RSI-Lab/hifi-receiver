@@ -49,7 +49,7 @@ What the box is.
 {"model": "hifi-lite", "board": "lite-main", "fw": "0.1.0",
  "upstream": "squeezelite-esp32 master-v4.3 ee1720c", "api": 1,
  "name": "Living room", "mac": "24:0a:c4:12:34:56", "hostname": "hifi-lite",
- "flash_mb": 8, "psram_mb": 8,
+ "relay_key_sha256": "3f1c…", "flash_mb": 8, "psram_mb": 8,
  "caps": {"line_modes": ["dj_direct"],
           "eq_bands": [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000],
           "eq_min": -12, "eq_max": 12,
@@ -62,6 +62,11 @@ What the box is.
 `POST channel`, `POST led` and `POST backlight` (a 404 where false): Lite
 has the speaker side and neither of the others; Plus and Ultra have the LED
 test; only Ultra has the backlight.
+
+`relay_key_sha256` is the hex SHA-256 of the board's relay key (the key
+itself is never shown), or null before the relay starts. The Hive reads it
+on the bench and claims the board with it on hifi.hivelab.ca
+(`docs/remote.md`).
 
 `name` is the player name people see in AirPlay, Bluetooth, Spotify and
 LMS. `caps` says what this tier can do, so one web app serves all three:

@@ -6,6 +6,7 @@
  * writes (esp_ota_*) and the trial boot that keeps or rolls back a new image.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
 #include <time.h>
@@ -26,6 +27,7 @@
 #include "mqtt_client.h"
 #include "sodium.h"
 
+#include "nvs_utilities.h"
 #include "platform_config.h"
 
 #include "hifi_board.h"
@@ -33,6 +35,7 @@
 #include "hifi_esp.h"
 #include "hifi_json.h"
 #include "hifi_remote.h"
+#include "hifi_sha256.h"
 #include "hifi_ws.h"
 #include "hifi_ws_proto.h"
 
@@ -44,9 +47,11 @@ static const char TAG[] = "hifi_remote";
 #ifndef HIFI_HIVE_PUBKEY
 #define HIFI_HIVE_PUBKEY ""
 #endif
-/* A relay compiled in, used until provisioning sets one in NVS */
+/* A relay compiled in, used until provisioning sets one in NVS; <dev> is
+ * the board's id. hifi.hivelab.ca is where the person's own page reaches the
+ * board (projects/hifi-site/CONTROL.md); a lab board's NVS names the bench. */
 #ifndef HIFI_RELAY_URL
-#define HIFI_RELAY_URL ""
+#define HIFI_RELAY_URL "wss://hifi.hivelab.ca/api/board/<dev>"
 #endif
 #ifndef HIFI_RELAY_USER
 #define HIFI_RELAY_USER ""
@@ -106,12 +111,63 @@ int hifi_remote_set(const char *u, const char *us, const char *pw, const char *p
 	return 0;
 }
 
+/* a URL's <dev> becomes the board's id */
+static void put_dev(char *u, size_t n) {
+	char *at = strstr(u, "<dev>");
+	if (!at) return;
+	char tail[128];
+	snprintf(tail, sizeof(tail), "%s", at + 5);
+	*at = '\0';
+	size_t used = strlen(u);
+	snprintf(u + used, n - used, "%s%s", rem.dev, tail);
+}
+
+/* the board's own key for a wss:// endpoint: made once, at the first boot
+ * that has none, so a relay that trusts the first key it sees for a board
+ * (hifi.hivelab.ca) knows it from then on */
+static void make_key(void) {
+	uint8_t b[32];
+	esp_fill_random(b, sizeof(b));
+	for (int i = 0; i < 32; i++) snprintf(key + 2 * i, 3, "%02x", b[i]);
+	memset(b, 0, sizeof(b));
+	if (config_set_value(NVS_TYPE_STR, "hifi_relay_key", key) != ESP_OK)
+		ESP_LOGW(TAG, "couldn't save the board's new key");
+	else
+		ESP_LOGI(TAG, "made the board's own relay key");
+}
+
+/* the key's hash, as the relay hashes the key it's sent: shown, never the key */
+static char key_hash[65];
+
+static void hash_key(void) {
+	char h[65] = "";
+	if (key[0]) {
+		hifi_sha256_t s;
+		uint8_t d[32];
+		hifi_sha256_init(&s);
+		hifi_sha256_update(&s, (const uint8_t *) key, strlen(key));
+		hifi_sha256_final(&s, d);
+		for (int i = 0; i < 32; i++) snprintf(h + 2 * i, 3, "%02x", d[i]);
+	}
+	if (strcmp(h, key_hash)) {
+		memcpy(key_hash, h, sizeof(key_hash));
+		if (h[0]) ESP_LOGI(TAG, "relay key sha256: %s", h);
+	}
+}
+
+void hifi_remote_key_hash(char out[65]) {
+	memcpy(out, key_hash, 65);
+}
+
 static void load_settings(void) {
 	load_str("hifi_relay_url", HIFI_RELAY_URL, url, sizeof(url));
+	put_dev(url, sizeof(url));
 	load_str("hifi_relay_user", HIFI_RELAY_USER, user, sizeof(user));
 	load_str("hifi_relay_pass", HIFI_RELAY_PASS, pass, sizeof(pass));
 	load_str("hifi_relay_prefix", "hifi", prefix, sizeof(prefix));
 	load_str("hifi_relay_key", "", key, sizeof(key));
+	if (!key[0]) make_key();
+	hash_key();
 	snprintf(topic_cmd, sizeof(topic_cmd), "%s/%s/cmd", prefix, rem.dev);
 	snprintf(topic_reply, sizeof(topic_reply), "%s/%s/reply", prefix, rem.dev);
 	snprintf(topic_status, sizeof(topic_status), "%s/%s/status", prefix, rem.dev);
@@ -135,6 +191,163 @@ void hifi_remote_status(hifi_remote_status_t *r) {
 	r->keys = rem.nkeys;
 	r->accepted = rem.accepted;
 	r->rejected = rem.rejected;
+}
+
+/* ------------------------------------------------------------------ the owner */
+
+/* rem's owner and pairing gate: the command worker, the relay task, the
+ * buttons and the local page all reach them */
+static SemaphoreHandle_t owner_mux;
+static void owner_lock(void) {
+	if (owner_mux) xSemaphoreTake(owner_mux, portMAX_DELAY);
+}
+static void owner_unlock(void) {
+	if (owner_mux) xSemaphoreGive(owner_mux);
+}
+
+/* The owner's values go to flash now, not on config's 1 s timer: a reboot
+ * command that follows must not lose them (a replayed id would work again).
+ * The config cache gets them too, so what config shows agrees. */
+static bool save_now(const char *key, const char *v) {
+	esp_err_t a = config_set_value(NVS_TYPE_STR, key, v);
+	esp_err_t b = store_nvs_value(NVS_TYPE_STR, key, (void *) v);
+	return a == ESP_OK && b == ESP_OK;
+}
+
+/* under owner_lock: what rem asks to have written down (hifi_remote.h). A
+ * flag is cleared only once its value is in flash, so a failed write is
+ * tried again on the next command. */
+static void owner_persist(void) {
+	char v[24];
+	if (rem.save & HIFI_REMOTE_SAVE_OWNER_ID) {
+		snprintf(v, sizeof(v), "%llu", (unsigned long long) rem.owner_id_saved);
+		if (save_now("hifi_owner_id", v)) rem.save &= ~HIFI_REMOTE_SAVE_OWNER_ID;
+		else ESP_LOGE(TAG, "couldn't save the owner's id");
+	}
+	if (rem.save & HIFI_REMOTE_SAVE_CODE_FAILS) {
+		snprintf(v, sizeof(v), "%u", (unsigned) rem.code_fails);
+		if (save_now("hifi_code_fails", v)) rem.save &= ~HIFI_REMOTE_SAVE_CODE_FAILS;
+		else ESP_LOGE(TAG, "couldn't save the code's tries");
+	}
+}
+
+/* at start: the paired key, or the setup code for the first pairing (made
+ * once; "-" once used, so it isn't made again until a factory reset) */
+static void owner_load(void) {
+	char hex[80], code[8], n[24];
+	uint8_t k[32];
+	load_str("hifi_owner", "", hex, sizeof(hex));
+	if (hifi_remote_parse_key(hex, k)) {
+		hifi_remote_set_owner(&rem, k);
+		load_str("hifi_owner_id", "0", n, sizeof(n));
+		hifi_remote_owner_resume(&rem, strtoull(n, NULL, 10));
+	}
+	rem.save = 0; /* nothing new to write */
+	/* The wrong-code count lasts across restarts, but a used-up code gets one
+	 * try back per power-up: a stranger on the internet can't kill it for
+	 * good, and each new try needs a hand on the receiver. */
+	load_str("hifi_code_fails", "0", n, sizeof(n));
+	unsigned long f = strtoul(n, NULL, 10);
+	rem.code_fails = f >= HIFI_OWNER_CODE_TRIES ? HIFI_OWNER_CODE_TRIES - 1 : (uint8_t) f;
+	if (rem.has_owner) return; /* paired: no setup code */
+	load_str("hifi_setup_code", "", code, sizeof(code));
+	if (!code[0]) {
+		snprintf(code, sizeof(code), "%06u", (unsigned) (esp_random() % 1000000));
+		if (!save_now("hifi_setup_code", code)) ESP_LOGE(TAG, "couldn't save the setup code");
+	}
+	if (strlen(code) == 6) snprintf(rem.code, sizeof(rem.code), "%s", code);
+}
+
+/* under owner_lock: a pairing line. A pairing is answered 200 only once the
+ * key is written down; if it can't be, rem goes back to how it was: 500. */
+static hifi_remote_t before_pair;
+static int owner_pair(const char *msg, size_t len, uint64_t now, char *out, size_t cap) {
+	before_pair = rem;
+	int st = hifi_remote_pair(&rem, msg, len, now, out, cap);
+	if (st == 200) {
+		char hex[65];
+		hifi_remote_owner_hex(&rem, hex);
+		if (!save_now("hifi_owner", hex)) {
+			ESP_LOGE(TAG, "couldn't save the owner's key: not paired");
+			rem = before_pair;
+			unsigned long long id = 0;
+			sscanf(out, "{\"id\":%llu", &id);
+			snprintf(out, cap, "{\"id\":%llu,\"body\":{\"error\":\"the receiver couldn't save the pairing: try again\"},\"status\":500}", id);
+			return 500;
+		}
+		/* the code is spent; if "-" can't be written the code could pair again
+		 * after a restart, but only with the buttons' window or the code
+		 * itself, which the owner holds: logged, not undone */
+		if (!save_now("hifi_setup_code", "-")) ESP_LOGE(TAG, "couldn't mark the setup code used");
+		ESP_LOGI(TAG, "paired with an owner (%.8s...)", hex);
+		announce = true;
+	}
+	owner_persist();
+	return st;
+}
+
+static uint64_t ms_now(void) { return (uint64_t) (esp_timer_get_time() / 1000); }
+
+/* The buttons ask; the relay task and the command worker carry it out under
+ * the lock, so the power task that polls the buttons never waits on a
+ * command that is running. */
+static volatile bool window_req, forget_req;
+
+void hifi_remote_owner_window_open(void) { window_req = true; }
+void hifi_remote_owner_forget(void) { forget_req = true; }
+
+/* under owner_lock */
+static void owner_requests(void) {
+	if (forget_req) {
+		forget_req = false;
+		window_req = false; /* the long hold began as a short one */
+		if (rem.has_owner) {
+			hifi_remote_set_owner(&rem, NULL);
+			if (!save_now("hifi_owner", "")) ESP_LOGE(TAG, "couldn't clear the owner's key");
+			owner_persist();
+			ESP_LOGW(TAG, "owner forgotten (- and + held)");
+			announce = true;
+		}
+	}
+	if (window_req) {
+		window_req = false;
+		hifi_remote_owner_window(&rem, ms_now());
+		ESP_LOGI(TAG, "a phone may pair for %d s", HIFI_OWNER_WINDOW_MS / 1000);
+	}
+}
+
+/* GET/POST /api/v1/owner on the LAN (the board's own page) */
+int hifi_remote_owner_api(bool post, const char *body, char *out, size_t cap) {
+	owner_lock();
+	owner_requests();
+	uint64_t now = ms_now();
+	if (post) {
+		int st = owner_pair(body, strlen(body), now, out, cap);
+		owner_unlock();
+		/* the API's reply is the body alone */
+		const char *b = strstr(out, "\"body\":");
+		if (b) {
+			b += 7;
+			size_t n = strlen(b);
+			const char *end = strstr(b, ",\"status\":");
+			if (end) n = (size_t) (end - b);
+			memmove(out, b, n);
+			out[n] = '\0';
+		}
+		return st;
+	}
+	bool open = hifi_remote_window_open(&rem, now);
+	int left = open ? (int) ((rem.window_until_ms - now + 999) / 1000) : 0;
+	hj_t j;
+	hj_init(&j, out, cap);
+	hj_obj(&j, NULL);
+	hj_bool(&j, "paired", rem.has_owner);
+	/* the first pairing's code, for the setup page; gone once used */
+	hj_str(&j, "code", rem.code[0] && rem.code_fails < HIFI_OWNER_CODE_TRIES ? rem.code : NULL);
+	hj_int(&j, "window_s", left);
+	hj_obj_end(&j);
+	owner_unlock();
+	return 200;
 }
 
 /* ------------------------------------------------------------------ publishing */
@@ -167,7 +380,12 @@ static void publish_status(void) {
 	wifi_ap_record_t ap;
 	if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) rssi = ap.rssi;
 
-	char buf[384];
+	char owner[65];
+	owner_lock();
+	bool paired = hifi_remote_owner_hex(&rem, owner);
+	owner_unlock();
+
+	char buf[512];
 	hj_t j;
 	hj_init(&j, buf, sizeof(buf));
 	hj_obj(&j, NULL);
@@ -179,6 +397,9 @@ static void publish_status(void) {
 	if (rssi) hj_int(&j, "rssi", rssi);
 	else hj_null(&j, "rssi");
 	hj_int(&j, "uptime_s", esp_timer_get_time() / 1000000);
+	hj_arr(&j, "owners"); /* the paired phones' keys (not the Hive's) */
+	if (paired) hj_str(&j, NULL, owner);
+	hj_arr_end(&j);
 	hj_obj(&j, "ota");
 	hj_str(&j, "slot", o.slot);
 	hj_str(&j, "state", o.state);
@@ -245,7 +466,18 @@ static void worker(void *arg) {
 		char *out = heap_caps_malloc(cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 		if (!out) out = malloc(cap);
 		if (out) {
-			int st = hifi_remote_handle(&rem, ops, m.data, m.len, clock_s(), out, cap);
+			int st;
+			if (hifi_remote_is_pair(m.data, m.len)) {
+				owner_lock();
+				owner_requests();
+				st = owner_pair(m.data, m.len, ms_now(), out, cap);
+				owner_unlock();
+			} else {
+				owner_lock();
+				st = hifi_remote_handle(&rem, ops, m.data, m.len, clock_s(), out, cap);
+				owner_persist();
+				owner_unlock();
+			}
 			publish(topic_reply, "reply", out, false);
 			if (st != 200) ESP_LOGW(TAG, "command answered %d", st);
 			free(out);
@@ -527,6 +759,11 @@ static void relay_task(void *arg) {
 			ws_bad = false;
 			load_settings();
 		}
+		if (window_req || forget_req) {
+			owner_lock();
+			owner_requests();
+			owner_unlock();
+		}
 		if (ws_on) connected = hifi_ws_up();
 		if (up && url[0] && !client && !ws_on && !ws_bad) {
 			if (!strncmp(url, "wss://", 6)) ws_start();
@@ -618,6 +855,8 @@ void hifi_remote_start(const hifi_ops_t *o) {
 	if (sodium_init() < 0) ESP_LOGE(TAG, "libsodium didn't start");
 	rem.verify = verify;
 	if (!hifi_remote_set_keys(&rem, HIFI_HIVE_PUBKEY)) ESP_LOGW(TAG, "no Hive key in this build: relay commands are refused");
+	owner_mux = xSemaphoreCreateMutex();
+	owner_load();
 
 	load_settings();
 

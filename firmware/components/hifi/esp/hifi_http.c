@@ -86,7 +86,7 @@ static bool on_trial(httpd_req_t *req) {
 static esp_err_t gate_trampoline(httpd_req_t *req) {
 	const gated_t *g = req->user_ctx;
 	/* until the handler has sent its reply; one server task, so static (its
-	 * 4 KB stack has no room to spare) */
+	 * stack, 10 KB since patch 0039, is still small) */
 	static char origin[128];
 	int gate = gate_ok(req, origin);
 	if (!gate) return refuse(req);

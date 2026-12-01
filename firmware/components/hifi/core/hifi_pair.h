@@ -40,6 +40,9 @@ int hifi_pair_left_s(const hifi_pair_t *p, uint32_t now_ms);
 /* ------------------------------------------------------------------ the button combo */
 
 #define HIFI_COMBO_HOLD_MS 2000
+/* held on this long, the hold also forgets the phone paired by
+ * hifi.hivelab.ca (hifi_remote.h's owner); the 2 s mark let one pair */
+#define HIFI_COMBO_FORGET_MS 10000
 /* after both are up, the volume buttons' late events still belong to the combo */
 #define HIFI_COMBO_TAIL_MS 300
 

@@ -727,10 +727,18 @@ static bool pair_set(bool on) {
 static void pair_poll(uint32_t now) {
 	bool down = false, up = false;
 	hifi_bsp_vol_buttons(&down, &up);
+	static bool forgot;
 	if (hifi_combo_poll(&combo, down, up, now)) {
+		hifi_remote_owner_window_open(); /* hifi.hivelab.ca may pair a phone for a minute */
+		forgot = false;
 		bool ok = pair_set(true);
 		ESP_LOGI(TAG, "- and + held: %s", ok ? "pairing mode on" : "no Bluetooth to pair");
 		if (ok) control_seen_locked("button", "pair");
+	}
+	if (combo.fired && combo.both && !forgot && now - combo.since_ms >= HIFI_COMBO_FORGET_MS) {
+		forgot = true;
+		hifi_remote_owner_forget();
+		chime_request(HIFI_CHIME_DISCONNECT);
 	}
 	if (!bt_sink_discoverable) return;
 	LOCK();
@@ -1046,6 +1054,7 @@ static void op_info(hifi_info_t *i) {
 	snprintf(i->name, sizeof(i->name), "%s", s ? s : HIFI_MODEL);
 	free(s);
 	i->flash_mb = spi_flash_get_chip_size() >> 20;
+	hifi_remote_key_hash(i->relay_key_sha256);
 	hifi_bsp_info(i);
 #if HIFI_HAS_BOOST
 	i->caps.boost_max_db = HIFI_BOOST_MAX_DB;
@@ -1309,6 +1318,7 @@ static int op_set_name(const char *name) {
 static void restart_cb(void *arg) {
 	if (arg) nvs_flash_erase();
 	hifi_restart_note(arg ? "api_factory_reset" : "api_reboot");
+	if (!arg && !wait_for_commit()) ESP_LOGW(TAG, "settings not committed before the restart");
 	esp_restart();
 }
 
@@ -1974,7 +1984,7 @@ const hifi_ops_t hifi_ops = {
 #endif
 #endif
 	.set_wifi = op_set_wifi, .remote_status = hifi_remote_status,
-	.remote_set = hifi_remote_set, .ota = &hifi_ota_session, .ota_status = hifi_ota_status,
+	.remote_set = hifi_remote_set, .owner = hifi_remote_owner_api, .ota = &hifi_ota_session, .ota_status = hifi_ota_status,
 	.diag = &hifi_diag_ops,
 	.wifi_scan = hifi_net_wifi_scan, .wifi_forget = hifi_net_wifi_forget,
 #if HIFI_ZONES > 1
@@ -2215,6 +2225,7 @@ static bool hifi_init(void) {
 		hifi_party_volume(hifi_vol_gain(&vol));
 	}
 	hifi_remote_start(&hifi_ops);
+	hifi_net_find_start();
 	hifi_bsp_start();
 	ESP_LOGI(TAG, "%s on %s, firmware %s", HIFI_MODEL, HIFI_BOARD, HIFI_FW_VERSION);
 	return true;
