@@ -6,6 +6,7 @@
  * writes (esp_ota_*) and the trial boot that keeps or rolls back a new image.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
 #include <time.h>
@@ -203,13 +204,35 @@ static void owner_unlock(void) {
 	if (owner_mux) xSemaphoreGive(owner_mux);
 }
 
+/* under owner_lock: what rem asks to have written down (hifi_remote.h) */
+static void owner_persist(void) {
+	char v[24];
+	if (rem.save & HIFI_REMOTE_SAVE_OWNER_ID) {
+		snprintf(v, sizeof(v), "%llu", (unsigned long long) rem.owner_id_saved);
+		if (config_set_value(NVS_TYPE_STR, "hifi_owner_id", v) != ESP_OK) ESP_LOGE(TAG, "couldn't save the owner's id");
+	}
+	if (rem.save & HIFI_REMOTE_SAVE_CODE_FAILS) {
+		snprintf(v, sizeof(v), "%u", (unsigned) rem.code_fails);
+		if (config_set_value(NVS_TYPE_STR, "hifi_code_fails", v) != ESP_OK) ESP_LOGE(TAG, "couldn't save the code's tries");
+	}
+	rem.save = 0;
+}
+
 /* at start: the paired key, or the setup code for the first pairing (made
  * once; "-" once used, so it isn't made again until a factory reset) */
 static void owner_load(void) {
-	char hex[80], code[8];
+	char hex[80], code[8], n[24];
 	uint8_t k[32];
 	load_str("hifi_owner", "", hex, sizeof(hex));
-	if (hifi_remote_parse_key(hex, k)) hifi_remote_set_owner(&rem, k);
+	if (hifi_remote_parse_key(hex, k)) {
+		hifi_remote_set_owner(&rem, k);
+		load_str("hifi_owner_id", "0", n, sizeof(n));
+		hifi_remote_owner_resume(&rem, strtoull(n, NULL, 10));
+	}
+	rem.save = 0; /* nothing new to write */
+	load_str("hifi_code_fails", "0", n, sizeof(n));
+	unsigned long f = strtoul(n, NULL, 10);
+	rem.code_fails = f > HIFI_OWNER_CODE_TRIES ? HIFI_OWNER_CODE_TRIES : (uint8_t) f;
 	load_str("hifi_setup_code", "", code, sizeof(code));
 	if (!code[0] && !rem.has_owner) {
 		snprintf(code, sizeof(code), "%06u", (unsigned) (esp_random() % 1000000));
@@ -218,17 +241,32 @@ static void owner_load(void) {
 	if (strlen(code) == 6 && strcmp(code, "-")) snprintf(rem.code, sizeof(rem.code), "%s", code);
 }
 
-/* after a pairing: the key kept, the code used up, the relay told */
-static void owner_saved(void) {
-	char hex[65];
-	hifi_remote_owner_hex(&rem, hex);
-	if (config_set_value(NVS_TYPE_STR, "hifi_owner", hex) != ESP_OK) ESP_LOGE(TAG, "couldn't save the owner's key");
-	config_set_value(NVS_TYPE_STR, "hifi_setup_code", "-");
-	ESP_LOGI(TAG, "paired with an owner (%.8s...)", hex);
-	announce = true;
+/* under owner_lock: a pairing line. A pairing is answered 200 only once the
+ * key is written down; if it can't be, rem goes back to how it was: 500. */
+static hifi_remote_t before_pair;
+static int owner_pair(const char *msg, size_t len, uint64_t now, char *out, size_t cap) {
+	before_pair = rem;
+	int st = hifi_remote_pair(&rem, msg, len, now, out, cap);
+	if (st == 200) {
+		char hex[65];
+		hifi_remote_owner_hex(&rem, hex);
+		if (config_set_value(NVS_TYPE_STR, "hifi_owner", hex) != ESP_OK) {
+			ESP_LOGE(TAG, "couldn't save the owner's key: not paired");
+			rem = before_pair;
+			unsigned long long id = 0;
+			sscanf(out, "{\"id\":%llu", &id);
+			snprintf(out, cap, "{\"id\":%llu,\"body\":{\"error\":\"the receiver couldn't save the pairing: try again\"},\"status\":500}", id);
+			return 500;
+		}
+		config_set_value(NVS_TYPE_STR, "hifi_setup_code", "-");
+		ESP_LOGI(TAG, "paired with an owner (%.8s...)", hex);
+		announce = true;
+	}
+	owner_persist();
+	return st;
 }
 
-static uint32_t ms_now(void) { return (uint32_t) (esp_timer_get_time() / 1000); }
+static uint64_t ms_now(void) { return (uint64_t) (esp_timer_get_time() / 1000); }
 
 /* The buttons ask; the relay task and the command worker carry it out under
  * the lock, so the power task that polls the buttons never waits on a
@@ -246,6 +284,7 @@ static void owner_requests(void) {
 		if (rem.has_owner) {
 			hifi_remote_set_owner(&rem, NULL);
 			config_set_value(NVS_TYPE_STR, "hifi_owner", "");
+			owner_persist();
 			ESP_LOGW(TAG, "owner forgotten (- and + held)");
 			announce = true;
 		}
@@ -261,10 +300,9 @@ static void owner_requests(void) {
 int hifi_remote_owner_api(bool post, const char *body, char *out, size_t cap) {
 	owner_lock();
 	owner_requests();
-	uint32_t now = ms_now();
+	uint64_t now = ms_now();
 	if (post) {
-		int st = hifi_remote_pair(&rem, body, strlen(body), now, out, cap);
-		if (st == 200) owner_saved();
+		int st = owner_pair(body, strlen(body), now, out, cap);
 		owner_unlock();
 		/* the API's reply is the body alone */
 		const char *b = strstr(out, "\"body\":");
@@ -412,12 +450,12 @@ static void worker(void *arg) {
 			if (hifi_remote_is_pair(m.data, m.len)) {
 				owner_lock();
 				owner_requests();
-				st = hifi_remote_pair(&rem, m.data, m.len, ms_now(), out, cap);
-				if (st == 200) owner_saved();
+				st = owner_pair(m.data, m.len, ms_now(), out, cap);
 				owner_unlock();
 			} else {
 				owner_lock();
 				st = hifi_remote_handle(&rem, ops, m.data, m.len, clock_s(), out, cap);
+				owner_persist();
 				owner_unlock();
 			}
 			publish(topic_reply, "reply", out, false);

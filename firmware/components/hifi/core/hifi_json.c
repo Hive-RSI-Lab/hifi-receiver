@@ -210,9 +210,14 @@ static const char *skip_str(const char *p) {
 	return len < 0 ? NULL : p + 1;
 }
 
-static const char *skip_value(const char *p);
+/* how deep arrays and objects may nest: deeper text is refused, so a line of
+ * "[[[[..." can't run the stack out (unsigned lines are read too) */
+#define HJ_READ_DEPTH 16
 
-static const char *skip_container(const char *p, char open, char close) {
+static const char *skip_value(const char *p, int depth);
+
+static const char *skip_container(const char *p, char open, char close, int depth) {
+	if (depth >= HJ_READ_DEPTH) return NULL;
 	p = ws(p + 1);
 	if (*p == close) return p + 1;
 	for (;;) {
@@ -221,7 +226,7 @@ static const char *skip_container(const char *p, char open, char close) {
 			p = ws(p);
 			if (*p++ != ':') return NULL;
 		}
-		if (!(p = skip_value(ws(p)))) return NULL;
+		if (!(p = skip_value(ws(p), depth + 1))) return NULL;
 		p = ws(p);
 		if (*p == ',') {
 			p = ws(p + 1);
@@ -232,10 +237,10 @@ static const char *skip_container(const char *p, char open, char close) {
 	}
 }
 
-static const char *skip_value(const char *p) {
+static const char *skip_value(const char *p, int depth) {
 	if (*p == '"') return skip_str(p);
-	if (*p == '{') return skip_container(p, '{', '}');
-	if (*p == '[') return skip_container(p, '[', ']');
+	if (*p == '{') return skip_container(p, '{', '}', depth);
+	if (*p == '[') return skip_container(p, '[', ']', depth);
 	if (!strncmp(p, "true", 4)) return p + 4;
 	if (!strncmp(p, "false", 5)) return p + 5;
 	if (!strncmp(p, "null", 4)) return p + 4;
@@ -251,7 +256,7 @@ bool hj_valid_object(const char *json) {
 	if (!json) return false;
 	const char *p = ws(json);
 	if (*p != '{') return false;
-	p = skip_container(p, '{', '}');
+	p = skip_container(p, '{', '}', 0);
 	return p && *ws(p) == '\0';
 }
 
@@ -266,7 +271,7 @@ static const char *find_in(const char *json, const char *k) {
 		p = ws(kend);
 		p = ws(p + 1); /* ':' */
 		if (match) return p;
-		p = ws(skip_value(p));
+		p = ws(skip_value(p, 1));
 		if (*p == ',') p = ws(p + 1);
 	}
 	return NULL;
@@ -375,7 +380,7 @@ int hj_get_num_array(const char *json, const char *k, double *out, int max) {
 
 bool hj_get_raw(const char *json, const char *k, const char **val, size_t *len) {
 	const char *p = find(json, k), *end;
-	if (!p || !(end = skip_value(p))) return false;
+	if (!p || !(end = skip_value(p, 1))) return false;
 	*val = p;
 	*len = (size_t) (end - p);
 	return true;

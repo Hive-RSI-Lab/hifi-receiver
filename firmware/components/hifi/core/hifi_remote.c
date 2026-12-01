@@ -35,6 +35,13 @@ void hifi_remote_set_owner(hifi_remote_t *r, const uint8_t key[32]) {
 	if (key) memcpy(r->owner, key, 32);
 	else memset(r->owner, 0, 32);
 	r->owner_last_id = 0;
+	r->owner_id_saved = 0;
+	r->save |= HIFI_REMOTE_SAVE_OWNER_ID;
+}
+
+void hifi_remote_owner_resume(hifi_remote_t *r, uint64_t saved) {
+	r->owner_id_saved = saved;
+	r->owner_last_id = saved ? saved + HIFI_OWNER_ID_STEP : 0;
 }
 
 int hifi_remote_set_keys(hifi_remote_t *r, const char *list) {
@@ -62,14 +69,14 @@ static int reject(hifi_remote_t *r, uint64_t id, int status, const char *why, ch
 
 /* ------------------------------------------------------------------ pairing */
 
-void hifi_remote_owner_window(hifi_remote_t *r, uint32_t now_ms) {
+void hifi_remote_owner_window(hifi_remote_t *r, uint64_t now_ms) {
 	r->window_until_ms = now_ms + HIFI_OWNER_WINDOW_MS;
 	r->window = true;
 	r->pending = false; /* a new hold starts a new race */
 }
 
-bool hifi_remote_window_open(hifi_remote_t *r, uint32_t now_ms) {
-	if (r->window && (int32_t) (now_ms - r->window_until_ms) >= 0) r->window = false;
+bool hifi_remote_window_open(hifi_remote_t *r, uint64_t now_ms) {
+	if (r->window && now_ms >= r->window_until_ms) r->window = false;
 	return r->window;
 }
 
@@ -99,7 +106,7 @@ static bool code_eq(const char *a, const char *b) {
 	return !d && nb == 6;
 }
 
-int hifi_remote_pair(hifi_remote_t *r, const char *msg, size_t len, uint32_t now_ms, char *out, size_t cap) {
+int hifi_remote_pair(hifi_remote_t *r, const char *msg, size_t len, uint64_t now_ms, char *out, size_t cap) {
 	if (!hifi_remote_is_pair(msg, len)) return reject(r, 0, 400, "not a pairing line", out, cap);
 	while (len && (msg[len - 1] == '\n' || msg[len - 1] == '\r')) len--;
 	char line[513];
@@ -113,46 +120,43 @@ int hifi_remote_pair(hifi_remote_t *r, const char *msg, size_t len, uint32_t now
 		return reject(r, id, 400, "pair must be the key: 64 hex digits", out, cap);
 	hj_get_str_fit(line, "code", code, sizeof(code));
 	bool open = hifi_remote_window_open(r, now_ms);
+	/* a held key not sent again in time is dropped, and blocks nothing */
+	if (r->pending && !open && now_ms >= r->pending_until_ms) r->pending = false;
+
+	/* the setup code, while it lasts, pairs at once, whatever is held */
+	if (code[0] && r->code[0] && r->code_fails < HIFI_OWNER_CODE_TRIES) {
+		if (code_eq(code, r->code)) goto take;
+		r->code_fails++;
+		r->save |= HIFI_REMOTE_SAVE_CODE_FAILS;
+		return reject(r, id, 403, "wrong code", out, cap);
+	}
 	if (r->pending) {
 		if (memcmp(k, r->pending_key, 32)) {
-			/* two keys in one window: neither is taken, whichever came first */
+			/* two keys for one hold: neither is taken, whichever came first */
 			r->pending = false;
 			r->window = false;
 			return reject(r, id, 403, "two keys tried to pair: hold - and + on the receiver again", out, cap);
 		}
-		if (open) {
-			snprintf(out, cap, "{\"id\":%llu,\"body\":{\"pairing\":true,\"wait_ms\":%u},\"status\":202}",
-				 (unsigned long long) id, (unsigned) (r->window_until_ms - now_ms));
-			return 202;
-		}
-		r->pending = false;
-		if ((int32_t) (now_ms - r->pending_until_ms) >= 0)
-			return reject(r, id, 403, "too late: hold - and + on the receiver, then pair", out, cap);
-		goto take;
-	}
-	if (open) {
-		/* hold the key; the window now ends HIFI_OWNER_SETTLE_MS from here */
+		if (!open) goto take;
+	} else if (open) {
+		/* hold the key until the window closes */
 		r->pending = true;
 		memcpy(r->pending_key, k, 32);
-		if ((int32_t) (r->window_until_ms - (now_ms + HIFI_OWNER_SETTLE_MS)) > 0)
-			r->window_until_ms = now_ms + HIFI_OWNER_SETTLE_MS;
 		r->pending_until_ms = r->window_until_ms + HIFI_OWNER_TAKE_MS;
+	}
+	if (open) {
 		snprintf(out, cap, "{\"id\":%llu,\"body\":{\"pairing\":true,\"wait_ms\":%u},\"status\":202}",
 			 (unsigned long long) id, (unsigned) (r->window_until_ms - now_ms));
 		return 202;
 	}
 	if (!code[0]) return reject(r, id, 403, "hold - and + on the receiver, then pair", out, cap);
 	if (!r->code[0]) return reject(r, id, 403, "this receiver is paired: hold - and + on it, then pair", out, cap);
-	if (r->code_fails >= HIFI_OWNER_CODE_TRIES)
-		return reject(r, id, 403, "too many wrong codes: hold - and + on the receiver, then pair", out, cap);
-	if (!code_eq(code, r->code)) {
-		r->code_fails++;
-		return reject(r, id, 403, "wrong code", out, cap);
-	}
+	return reject(r, id, 403, "too many wrong codes: hold - and + on the receiver, then pair", out, cap);
 take:
 	hifi_remote_set_owner(r, k);
 	r->code[0] = '\0'; /* the setup code is for the first pairing only */
 	r->window = false;
+	r->pending = false;
 	snprintf(out, cap, "{\"id\":%llu,\"body\":{\"paired\":true,\"dev\":\"%s\"},\"status\":200}",
 		 (unsigned long long) id, r->dev);
 	return 200;
@@ -232,6 +236,12 @@ int hifi_remote_handle(hifi_remote_t *r, const hifi_ops_t *ops, const char *msg,
 		st = reject(r, id, 401, "not for this board", out, cap);
 		goto done;
 	}
+	/* without the clock, ts can't be checked and an owner's old command could
+	 * be sent again: the owner waits for it (the Hive's ids are its own) */
+	if (owner && now_s <= 0) {
+		st = reject(r, id, 409, "the board's clock isn't set yet: try again in a moment", out, cap);
+		goto done;
+	}
 	if (id <= *last) {
 		st = reject(r, id, 409, "stale id", out, cap);
 		goto done;
@@ -241,6 +251,10 @@ int hifi_remote_handle(hifi_remote_t *r, const hifi_ops_t *ops, const char *msg,
 		goto done;
 	}
 	*last = id; /* taken even if it fails below: a replay of it is still stale */
+	if (owner && id > r->owner_id_saved + HIFI_OWNER_ID_STEP) {
+		r->owner_id_saved = id; /* written down before the next restart's stale line moves past it */
+		r->save |= HIFI_REMOTE_SAVE_OWNER_ID;
+	}
 	/* pairing goes by its own line (hifi_remote_pair), never by a command */
 	if (!strncmp(path, "/api/v1/owner", 13) && (!path[13] || path[13] == '?')) {
 		st = reject(r, id, 403, "pairing goes by a pair line, not a command", out, cap);
