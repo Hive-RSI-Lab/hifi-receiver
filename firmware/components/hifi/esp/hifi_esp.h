@@ -85,6 +85,7 @@ void hifi_remote_ble_state(char dev[13], bool *owner, bool *window);
  * into the app only (patch 0041's -u) */
 void hifi_ble_esp_start(void) __attribute__((weak));
 void hifi_ble_esp_hold(void) __attribute__((weak)); /* a - + hold: setup mode for its 90 s */
+void hifi_ble_esp_join(const char *ssid) __attribute__((weak)); /* a join asked for: the info shows how it goes */
 void hifi_chime_hello(void); /* the setup link's hello: the pairing chime */
 void hifi_ota_status(hifi_ota_status_t *out);
 /* the remote link's state and counters into n (link_*, tx/rx bytes), and

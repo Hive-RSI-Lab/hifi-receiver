@@ -174,3 +174,42 @@ void hifi_ble_setup_link_down(hifi_ble_setup_t *s, uint64_t now_ms);
  * reached the relay or after HIFI_BLE_SETUP_IDLE_MS with no link; a hold's
  * after HIFI_BLE_HOLD_MS, unless an owner is signed in on a live link. */
 bool hifi_ble_setup_check(hifi_ble_setup_t *s, uint64_t now_ms, bool link_up, bool owner_in, bool relay_up);
+
+/* ---- a Wi-Fi join's outcome ---- */
+
+/* The info's wifi state for a join asked for over BLE or POST /api/v1/wifi:
+ * joining until an address arrives on that network, else fail with why. The
+ * page shows "wrong password" or "network not found" from the reason. */
+#define HIFI_BLE_JOIN_AUTH_N 2        /* auth refusals in a row: the password */
+#define HIFI_BLE_JOIN_NO_AP_N 3       /* scans that didn't find it */
+#define HIFI_BLE_JOIN_NO_IP_MS 20000  /* associated, no address by then: no_ip */
+#define HIFI_BLE_JOIN_MS 45000        /* no address by then: fail (the page waits 90 s) */
+#define HIFI_BLE_JOIN_KEEP_MS 300000  /* a fail shows this long, or until the next join */
+
+typedef enum {
+	HIFI_BLE_JOIN_IDLE = 0, /* no join asked for: the info says what the radio does */
+	HIFI_BLE_JOIN_ON,       /* joining ssid */
+	HIFI_BLE_JOIN_FAIL,     /* ssid failed for reason */
+} hifi_ble_join_state_t;
+
+typedef struct {
+	hifi_ble_join_state_t st;
+	char ssid[33];
+	const char *reason;   /* with FAIL: "auth", "no_ap", "no_ip" or NULL (unknown) */
+	uint64_t since_ms;    /* the join (or the fail) started */
+	uint64_t assoc_ms;    /* associated, waiting for an address; 0: not */
+	uint8_t auth, no_ap;  /* disconnects of each kind since the join started */
+} hifi_ble_join_t;
+
+/* The kind of an ESP-IDF wifi_err_reason_t (numbers, so the core stays
+ * host-built): "auth", "no_ap" or NULL. */
+const char *hifi_ble_join_reason(int wifi_reason);
+/* A new join for ssid: clears a fail before it. */
+void hifi_ble_join_start(hifi_ble_join_t *j, const char *ssid, uint64_t now_ms);
+/* WIFI_EVENT_STA_CONNECTED, WIFI_EVENT_STA_DISCONNECTED (with its reason) and
+ * IP_EVENT_STA_GOT_IP (on: the ssid joined is the one asked for). */
+void hifi_ble_join_assoc(hifi_ble_join_t *j, uint64_t now_ms);
+void hifi_ble_join_disc(hifi_ble_join_t *j, int wifi_reason, uint64_t now_ms);
+void hifi_ble_join_ip(hifi_ble_join_t *j, bool on, uint64_t now_ms);
+/* Advances the clock; returns the state. */
+hifi_ble_join_state_t hifi_ble_join_check(hifi_ble_join_t *j, uint64_t now_ms);

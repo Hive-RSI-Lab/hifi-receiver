@@ -19,6 +19,7 @@
 
 #include "esp_bt.h"
 #include "esp_bt_main.h"
+#include "esp_event.h"
 #include "esp_gap_ble_api.h"
 #include "esp_gatt_common_api.h"
 #include "esp_gatts_api.h"
@@ -304,6 +305,52 @@ static void gatts_cb(esp_gatts_cb_event_t event, esp_gatt_if_t gif, esp_ble_gatt
 	}
 }
 
+/* ------------------------------------------------------------- Wi-Fi join */
+
+/* the join asked for (POST /api/v1/wifi, over BLE or the LAN) and how it went:
+ * the info's joining or fail-with-reason (hifi_ble_join_*). The event loop's
+ * task writes it, the worker reads it. */
+static hifi_ble_join_t join;
+static portMUX_TYPE join_mux = portMUX_INITIALIZER_UNLOCKED;
+static volatile bool ev_wifi, ev_ip;
+
+static bool join_is(const uint8_t *ssid, size_t n) {
+	return join.st == HIFI_BLE_JOIN_ON && strlen(join.ssid) == n && !memcmp(join.ssid, ssid, n);
+}
+
+static void on_net(void *arg, esp_event_base_t base, int32_t id, void *data) {
+	uint64_t now = ms();
+	if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
+		wifi_event_sta_connected_t *e = data;
+		portENTER_CRITICAL(&join_mux);
+		if (join_is(e->ssid, e->ssid_len)) hifi_ble_join_assoc(&join, now);
+		portEXIT_CRITICAL(&join_mux);
+	} else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+		wifi_event_sta_disconnected_t *e = data;
+		portENTER_CRITICAL(&join_mux);
+		if (join_is(e->ssid, e->ssid_len)) hifi_ble_join_disc(&join, e->reason, now);
+		portEXIT_CRITICAL(&join_mux);
+	} else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+		wifi_ap_record_t ap;
+		bool got = esp_wifi_sta_get_ap_info(&ap) == ESP_OK;
+		portENTER_CRITICAL(&join_mux);
+		hifi_ble_join_ip(&join, got && !strncmp((const char *) ap.ssid, join.ssid, sizeof(ap.ssid)), now);
+		portEXIT_CRITICAL(&join_mux);
+	}
+}
+
+/* from the worker's tick, until the default event loop takes them */
+static void ev_register(void) {
+	if (!ev_wifi) ev_wifi = esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_net, NULL) == ESP_OK;
+	if (!ev_ip) ev_ip = esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_net, NULL) == ESP_OK;
+}
+
+void hifi_ble_esp_join(const char *ssid) {
+	portENTER_CRITICAL(&join_mux);
+	hifi_ble_join_start(&join, ssid, ms());
+	portEXIT_CRITICAL(&join_mux);
+}
+
 /* ------------------------------------------------------------------ worker */
 
 static void rnd16(uint8_t r[HIFI_BLE_NONCE_BYTES]) { esp_fill_random(r, HIFI_BLE_NONCE_BYTES); }
@@ -325,10 +372,20 @@ static void build_info(void) {
 	bool sta = hifi_net_ip(NULL, 0) && esp_wifi_sta_get_ap_info(&ap) == ESP_OK;
 	char ssid[33];
 	snprintf(ssid, sizeof(ssid), "%s", sta ? (const char *) ap.ssid : saved ? (const char *) wc.sta.ssid : "");
+	hifi_ble_wifi_t wifi = sta ? HIFI_BLE_WIFI_STA : saved ? HIFI_BLE_WIFI_JOINING : HIFI_BLE_WIFI_NONE;
+	const char *reason = NULL;
+	portENTER_CRITICAL(&join_mux);
+	hifi_ble_join_state_t js = hifi_ble_join_check(&join, ms());
+	if (js != HIFI_BLE_JOIN_IDLE) { /* a join asked for: its network, joining or failed */
+		wifi = js == HIFI_BLE_JOIN_FAIL ? HIFI_BLE_WIFI_FAIL : HIFI_BLE_WIFI_JOINING;
+		reason = js == HIFI_BLE_JOIN_FAIL ? join.reason : NULL;
+		snprintf(ssid, sizeof(ssid), "%s", join.ssid);
+	}
+	portEXIT_CRITICAL(&join_mux);
 	hifi_ble_info_t in = {
 		.dev = dev, .model = hi.model, .name = hi.name, .fw = hi.fw,
 		.owner = owner, .window = window, .relay = up,
-		.wifi = sta ? HIFI_BLE_WIFI_STA : saved ? HIFI_BLE_WIFI_JOINING : HIFI_BLE_WIFI_NONE,
+		.wifi = wifi, .reason = reason,
 		.ssid = ssid[0] ? ssid : NULL,
 		.nonce = lk.up ? lk.nonce : "",
 	};
@@ -389,6 +446,7 @@ static void tick(void) {
 		hifi_ble_setup_boot(&setup, now, wc.sta.ssid[0] != 0, false);
 		booted = true;
 	}
+	if (!ev_wifi || !ev_ip) ev_register();
 	if (hold_req) {
 		hold_req = false;
 		bool was = setup.on;

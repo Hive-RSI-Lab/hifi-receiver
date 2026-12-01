@@ -1,5 +1,6 @@
 #include "hifi_ble.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "hifi_json.h"
@@ -212,4 +213,70 @@ bool hifi_ble_setup_check(hifi_ble_setup_t *s, uint64_t now_ms, bool link_up, bo
 		s->on = false;
 	}
 	return s->on;
+}
+
+/* ---- a Wi-Fi join's outcome ---- */
+
+const char *hifi_ble_join_reason(int r) {
+	switch (r) {
+	case 15:  /* WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT: a wrong WPA2 key */
+	case 202: /* WIFI_REASON_AUTH_FAIL */
+	case 204: /* WIFI_REASON_HANDSHAKE_TIMEOUT */
+		return "auth";
+	case 201: /* WIFI_REASON_NO_AP_FOUND */
+	case 210: /* ..._W_COMPATIBLE_SECURITY */
+	case 211: /* ..._IN_AUTHMODE_THRESHOLD */
+	case 212: /* ..._IN_RSSI_THRESHOLD */
+		return "no_ap";
+	default:
+		return NULL;
+	}
+}
+
+static void join_fail(hifi_ble_join_t *j, const char *reason, uint64_t now_ms) {
+	j->st = HIFI_BLE_JOIN_FAIL;
+	j->reason = reason;
+	j->since_ms = now_ms;
+	j->assoc_ms = 0;
+}
+
+void hifi_ble_join_start(hifi_ble_join_t *j, const char *ssid, uint64_t now_ms) {
+	memset(j, 0, sizeof(*j));
+	j->st = HIFI_BLE_JOIN_ON;
+	snprintf(j->ssid, sizeof(j->ssid), "%s", ssid ? ssid : "");
+	j->since_ms = now_ms;
+}
+
+void hifi_ble_join_assoc(hifi_ble_join_t *j, uint64_t now_ms) {
+	if (j->st == HIFI_BLE_JOIN_ON) j->assoc_ms = now_ms ? now_ms : 1;
+}
+
+void hifi_ble_join_disc(hifi_ble_join_t *j, int wifi_reason, uint64_t now_ms) {
+	if (j->st != HIFI_BLE_JOIN_ON) return;
+	j->assoc_ms = 0;
+	const char *k = hifi_ble_join_reason(wifi_reason);
+	if (!k) return;
+	if (k[0] == 'a') {
+		if (++j->auth >= HIFI_BLE_JOIN_AUTH_N) join_fail(j, "auth", now_ms);
+	} else if (++j->no_ap >= HIFI_BLE_JOIN_NO_AP_N) {
+		join_fail(j, "no_ap", now_ms);
+	}
+}
+
+void hifi_ble_join_ip(hifi_ble_join_t *j, bool on, uint64_t now_ms) {
+	(void) now_ms;
+	if (on) j->st = HIFI_BLE_JOIN_IDLE; /* joined: the info says sta from here */
+	else if (j->st == HIFI_BLE_JOIN_ON) j->assoc_ms = 0; /* an address on another network (the old one, fallen back to) */
+}
+
+hifi_ble_join_state_t hifi_ble_join_check(hifi_ble_join_t *j, uint64_t now_ms) {
+	if (j->st == HIFI_BLE_JOIN_ON) {
+		if (j->assoc_ms && now_ms - j->assoc_ms >= HIFI_BLE_JOIN_NO_IP_MS)
+			join_fail(j, "no_ip", now_ms);
+		else if (now_ms - j->since_ms >= HIFI_BLE_JOIN_MS)
+			join_fail(j, j->auth ? "auth" : j->no_ap ? "no_ap" : NULL, now_ms);
+	} else if (j->st == HIFI_BLE_JOIN_FAIL && now_ms - j->since_ms >= HIFI_BLE_JOIN_KEEP_MS) {
+		j->st = HIFI_BLE_JOIN_IDLE;
+	}
+	return j->st;
 }

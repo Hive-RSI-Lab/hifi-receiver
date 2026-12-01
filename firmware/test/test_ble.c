@@ -370,11 +370,66 @@ static void test_setup(void) {
 	CHECK(s.on && !s.by_hold && s.since_ms == 0);
 }
 
+static void test_join(void) {
+	hifi_ble_join_t j;
+	memset(&j, 0, sizeof(j));
+	CHECK(hifi_ble_join_check(&j, 1000) == HIFI_BLE_JOIN_IDLE);
+	CHECK(!strcmp(hifi_ble_join_reason(15), "auth") && !strcmp(hifi_ble_join_reason(202), "auth"));
+	CHECK(!strcmp(hifi_ble_join_reason(201), "no_ap") && !strcmp(hifi_ble_join_reason(211), "no_ap"));
+	CHECK(hifi_ble_join_reason(8) == NULL); /* ASSOC_LEAVE: leaving the old network */
+
+	/* a wrong password: two auth refusals */
+	hifi_ble_join_start(&j, "Home", 1000);
+	CHECK(j.st == HIFI_BLE_JOIN_ON && !strcmp(j.ssid, "Home"));
+	hifi_ble_join_disc(&j, 8, 1100); /* the old network let go: no count */
+	hifi_ble_join_disc(&j, 15, 3000);
+	CHECK(hifi_ble_join_check(&j, 3000) == HIFI_BLE_JOIN_ON);
+	hifi_ble_join_disc(&j, 202, 6000);
+	CHECK(hifi_ble_join_check(&j, 6000) == HIFI_BLE_JOIN_FAIL && !strcmp(j.reason, "auth"));
+	hifi_ble_join_disc(&j, 201, 7000); /* after the fail: nothing changes */
+	CHECK(!strcmp(j.reason, "auth"));
+	CHECK(hifi_ble_join_check(&j, 6000 + HIFI_BLE_JOIN_KEEP_MS - 1) == HIFI_BLE_JOIN_FAIL);
+	CHECK(hifi_ble_join_check(&j, 6000 + HIFI_BLE_JOIN_KEEP_MS) == HIFI_BLE_JOIN_IDLE);
+
+	/* not found: three scans */
+	hifi_ble_join_start(&j, "Away", 0);
+	for (int i = 0; i < HIFI_BLE_JOIN_NO_AP_N; i++) hifi_ble_join_disc(&j, 201, 1000 * (i + 1));
+	CHECK(j.st == HIFI_BLE_JOIN_FAIL && !strcmp(j.reason, "no_ap"));
+	/* a new join clears it */
+	hifi_ble_join_start(&j, "Home", 9000);
+	CHECK(j.st == HIFI_BLE_JOIN_ON && j.reason == NULL && j.auth == 0 && j.no_ap == 0);
+
+	/* associated with no address: no_ip */
+	hifi_ble_join_assoc(&j, 10000);
+	CHECK(hifi_ble_join_check(&j, 10000 + HIFI_BLE_JOIN_NO_IP_MS - 1) == HIFI_BLE_JOIN_ON);
+	CHECK(hifi_ble_join_check(&j, 10000 + HIFI_BLE_JOIN_NO_IP_MS) == HIFI_BLE_JOIN_FAIL && !strcmp(j.reason, "no_ip"));
+
+	/* an address on the network asked for: joined */
+	hifi_ble_join_start(&j, "Home", 0);
+	hifi_ble_join_assoc(&j, 2000);
+	hifi_ble_join_ip(&j, true, 3000);
+	CHECK(hifi_ble_join_check(&j, 100000) == HIFI_BLE_JOIN_IDLE);
+	/* a late address on it also clears a fail */
+	hifi_ble_join_start(&j, "Home", 0);
+	CHECK(hifi_ble_join_check(&j, HIFI_BLE_JOIN_MS) == HIFI_BLE_JOIN_FAIL && j.reason == NULL); /* nothing heard: unknown */
+	hifi_ble_join_ip(&j, true, HIFI_BLE_JOIN_MS + 1);
+	CHECK(j.st == HIFI_BLE_JOIN_IDLE);
+
+	/* fell back to the old network: still a fail for this one, by the clock, with the last kind heard */
+	hifi_ble_join_start(&j, "Home", 0);
+	hifi_ble_join_disc(&j, 15, 1000);
+	hifi_ble_join_assoc(&j, 5000);
+	hifi_ble_join_ip(&j, false, 6000);
+	CHECK(hifi_ble_join_check(&j, 6000 + HIFI_BLE_JOIN_NO_IP_MS) == HIFI_BLE_JOIN_ON); /* not no_ip: it has an address, elsewhere */
+	CHECK(hifi_ble_join_check(&j, HIFI_BLE_JOIN_MS) == HIFI_BLE_JOIN_FAIL && !strcmp(j.reason, "auth"));
+}
+
 int main(void) {
 	test_tx();
 	test_rx();
 	test_info();
 	test_link();
 	test_setup();
+	test_join();
 	return check_report("ble");
 }

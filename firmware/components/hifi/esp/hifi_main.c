@@ -1909,6 +1909,7 @@ static void selftest_loopback(hifi_selftest_t *t, bool amp_on) {
 #endif
 
 static int op_set_wifi(const char *ssid, const char *password) {
+	if (hifi_ble_esp_join) hifi_ble_esp_join(ssid); /* before the connect, so its events count */
 	network_async_connect(ssid, password); /* the network manager saves it once joined */
 	return 0;
 }
