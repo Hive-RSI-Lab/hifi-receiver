@@ -65,7 +65,10 @@ void hifi_remote_set_owner(hifi_remote_t *r, const uint8_t key[32]);
  *    HIFI_OWNER_ID_STEP, and at start hifi_remote_owner_resume takes it back,
  *    so a command taken before a restart can't be sent again after it.
  *  - SAVE_CODE_FAILS: r->code_fails, so a restart doesn't give a guesser ten
- *    more tries at the setup code.
+ *    more tries at the setup code. (The ESP side gives a used-up code one
+ *    try back per power-up, so a stranger can't kill it for good.)
+ * It writes them straight to flash and clears a flag only once its write
+ * succeeded.
  */
 #define HIFI_REMOTE_SAVE_OWNER_ID 1
 #define HIFI_REMOTE_SAVE_CODE_FAILS 2
@@ -79,7 +82,8 @@ void hifi_remote_owner_resume(hifi_remote_t *r, uint64_t saved);
  *   {"pair":"<64 hex>","code":"123456","id":N}
  * (code and id optional). With the right setup code it is taken at once (the
  * code is then used up; after HIFI_OWNER_CODE_TRIES wrong codes, counted
- * across restarts, the code is refused for good and only a hold pairs). In
+ * across restarts, the code is refused; the ESP side gives back one try per
+ * power-up, and a hold always pairs). In
  * the window a - + hold opens, it is taken in two steps, so a key racing the
  * person's can't win:
  *  - the first line in the window holds the key (202 {"pairing":true,

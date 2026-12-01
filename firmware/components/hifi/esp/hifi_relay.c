@@ -27,6 +27,7 @@
 #include "mqtt_client.h"
 #include "sodium.h"
 
+#include "nvs_utilities.h"
 #include "platform_config.h"
 
 #include "hifi_board.h"
@@ -204,18 +205,30 @@ static void owner_unlock(void) {
 	if (owner_mux) xSemaphoreGive(owner_mux);
 }
 
-/* under owner_lock: what rem asks to have written down (hifi_remote.h) */
+/* The owner's values go to flash now, not on config's 1 s timer: a reboot
+ * command that follows must not lose them (a replayed id would work again).
+ * The config cache gets them too, so what config shows agrees. */
+static bool save_now(const char *key, const char *v) {
+	esp_err_t a = config_set_value(NVS_TYPE_STR, key, v);
+	esp_err_t b = store_nvs_value(NVS_TYPE_STR, key, (void *) v);
+	return a == ESP_OK && b == ESP_OK;
+}
+
+/* under owner_lock: what rem asks to have written down (hifi_remote.h). A
+ * flag is cleared only once its value is in flash, so a failed write is
+ * tried again on the next command. */
 static void owner_persist(void) {
 	char v[24];
 	if (rem.save & HIFI_REMOTE_SAVE_OWNER_ID) {
 		snprintf(v, sizeof(v), "%llu", (unsigned long long) rem.owner_id_saved);
-		if (config_set_value(NVS_TYPE_STR, "hifi_owner_id", v) != ESP_OK) ESP_LOGE(TAG, "couldn't save the owner's id");
+		if (save_now("hifi_owner_id", v)) rem.save &= ~HIFI_REMOTE_SAVE_OWNER_ID;
+		else ESP_LOGE(TAG, "couldn't save the owner's id");
 	}
 	if (rem.save & HIFI_REMOTE_SAVE_CODE_FAILS) {
 		snprintf(v, sizeof(v), "%u", (unsigned) rem.code_fails);
-		if (config_set_value(NVS_TYPE_STR, "hifi_code_fails", v) != ESP_OK) ESP_LOGE(TAG, "couldn't save the code's tries");
+		if (save_now("hifi_code_fails", v)) rem.save &= ~HIFI_REMOTE_SAVE_CODE_FAILS;
+		else ESP_LOGE(TAG, "couldn't save the code's tries");
 	}
-	rem.save = 0;
 }
 
 /* at start: the paired key, or the setup code for the first pairing (made
@@ -230,15 +243,19 @@ static void owner_load(void) {
 		hifi_remote_owner_resume(&rem, strtoull(n, NULL, 10));
 	}
 	rem.save = 0; /* nothing new to write */
+	/* The wrong-code count lasts across restarts, but a used-up code gets one
+	 * try back per power-up: a stranger on the internet can't kill it for
+	 * good, and each new try needs a hand on the receiver. */
 	load_str("hifi_code_fails", "0", n, sizeof(n));
 	unsigned long f = strtoul(n, NULL, 10);
-	rem.code_fails = f > HIFI_OWNER_CODE_TRIES ? HIFI_OWNER_CODE_TRIES : (uint8_t) f;
+	rem.code_fails = f >= HIFI_OWNER_CODE_TRIES ? HIFI_OWNER_CODE_TRIES - 1 : (uint8_t) f;
+	if (rem.has_owner) return; /* paired: no setup code */
 	load_str("hifi_setup_code", "", code, sizeof(code));
-	if (!code[0] && !rem.has_owner) {
+	if (!code[0]) {
 		snprintf(code, sizeof(code), "%06u", (unsigned) (esp_random() % 1000000));
-		config_set_value(NVS_TYPE_STR, "hifi_setup_code", code);
+		if (!save_now("hifi_setup_code", code)) ESP_LOGE(TAG, "couldn't save the setup code");
 	}
-	if (strlen(code) == 6 && strcmp(code, "-")) snprintf(rem.code, sizeof(rem.code), "%s", code);
+	if (strlen(code) == 6) snprintf(rem.code, sizeof(rem.code), "%s", code);
 }
 
 /* under owner_lock: a pairing line. A pairing is answered 200 only once the
@@ -250,7 +267,7 @@ static int owner_pair(const char *msg, size_t len, uint64_t now, char *out, size
 	if (st == 200) {
 		char hex[65];
 		hifi_remote_owner_hex(&rem, hex);
-		if (config_set_value(NVS_TYPE_STR, "hifi_owner", hex) != ESP_OK) {
+		if (!save_now("hifi_owner", hex)) {
 			ESP_LOGE(TAG, "couldn't save the owner's key: not paired");
 			rem = before_pair;
 			unsigned long long id = 0;
@@ -258,7 +275,10 @@ static int owner_pair(const char *msg, size_t len, uint64_t now, char *out, size
 			snprintf(out, cap, "{\"id\":%llu,\"body\":{\"error\":\"the receiver couldn't save the pairing: try again\"},\"status\":500}", id);
 			return 500;
 		}
-		config_set_value(NVS_TYPE_STR, "hifi_setup_code", "-");
+		/* the code is spent; if "-" can't be written the code could pair again
+		 * after a restart, but only with the buttons' window or the code
+		 * itself, which the owner holds: logged, not undone */
+		if (!save_now("hifi_setup_code", "-")) ESP_LOGE(TAG, "couldn't mark the setup code used");
 		ESP_LOGI(TAG, "paired with an owner (%.8s...)", hex);
 		announce = true;
 	}
@@ -283,7 +303,7 @@ static void owner_requests(void) {
 		window_req = false; /* the long hold began as a short one */
 		if (rem.has_owner) {
 			hifi_remote_set_owner(&rem, NULL);
-			config_set_value(NVS_TYPE_STR, "hifi_owner", "");
+			if (!save_now("hifi_owner", "")) ESP_LOGE(TAG, "couldn't clear the owner's key");
 			owner_persist();
 			ESP_LOGW(TAG, "owner forgotten (- and + held)");
 			announce = true;

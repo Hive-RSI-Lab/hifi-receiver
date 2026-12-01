@@ -1318,6 +1318,7 @@ static int op_set_name(const char *name) {
 static void restart_cb(void *arg) {
 	if (arg) nvs_flash_erase();
 	hifi_restart_note(arg ? "api_factory_reset" : "api_reboot");
+	if (!arg && !wait_for_commit()) ESP_LOGW(TAG, "settings not committed before the restart");
 	esp_restart();
 }
 
