@@ -706,6 +706,10 @@ static void chime_request(hifi_chime_kind_t k) {
 	if (tone_task) xTaskNotifyGive(tone_task);
 }
 
+/* The setup link's hello (hifi_ble_esp.c): the pairing chime, so the person
+ * hears which board answered */
+void hifi_chime_hello(void) { chime_request(HIFI_CHIME_PAIR); }
+
 /* Pairing mode on (for HIFI_PAIR_S, again from now if it was on) or off;
  * false when the Bluetooth sink isn't running. On drops a connected phone. */
 static bool pair_set(bool on) {
@@ -734,6 +738,7 @@ static void pair_poll(uint32_t now) {
 		bool ok = pair_set(true);
 		ESP_LOGI(TAG, "- and + held: %s", ok ? "pairing mode on" : "no Bluetooth to pair");
 		if (ok) control_seen_locked("button", "pair");
+		if (hifi_ble_esp_hold) hifi_ble_esp_hold(); /* and the Bluetooth setup link for the window's 90 s */
 	}
 	if (combo.fired && combo.both && !forgot && now - combo.since_ms >= HIFI_COMBO_FORGET_MS) {
 		forgot = true;
@@ -2225,6 +2230,8 @@ static bool hifi_init(void) {
 		hifi_party_volume(hifi_vol_gain(&vol));
 	}
 	hifi_remote_start(&hifi_ops);
+	/* the Bluetooth setup link (the app only: hifi_esp.h's weak hook) */
+	if (!in_recovery && hifi_ble_esp_start) hifi_ble_esp_start();
 	hifi_net_find_start();
 	hifi_bsp_start();
 	ESP_LOGI(TAG, "%s on %s, firmware %s", HIFI_MODEL, HIFI_BOARD, HIFI_FW_VERSION);

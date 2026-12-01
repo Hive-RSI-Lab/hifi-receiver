@@ -286,6 +286,7 @@ static int owner_pair(const char *msg, size_t len, uint64_t now, char *out, size
 	return st;
 }
 
+static int64_t clock_s(void);
 static uint64_t ms_now(void) { return (uint64_t) (esp_timer_get_time() / 1000); }
 
 /* The buttons ask; the relay task and the command worker carry it out under
@@ -348,6 +349,33 @@ int hifi_remote_owner_api(bool post, const char *body, char *out, size_t cap) {
 	hj_obj_end(&j);
 	owner_unlock();
 	return 200;
+}
+
+/* A line from the Bluetooth setup link (hifi_ble_esp.c, BLE.md): a pairing
+ * line through owner_pair, the one way in, or an owner's command checked
+ * against the link's nonce. The reply goes back on the link, not the relay. */
+int hifi_remote_ble_line(const char *msg, size_t len, const char *nonce, char *out, size_t cap) {
+	int st;
+	owner_lock();
+	owner_requests();
+	if (hifi_remote_is_pair(msg, len)) st = owner_pair(msg, len, ms_now(), out, cap);
+	else {
+		st = hifi_remote_handle(&rem, ops, msg, len, clock_s(), nonce, out, cap);
+		owner_persist();
+	}
+	owner_unlock();
+	return st;
+}
+
+/* For the link's info: the board's id, whether an owner exists, whether the
+ * window is open. */
+void hifi_remote_ble_state(char dev[13], bool *owner, bool *window) {
+	owner_lock();
+	owner_requests();
+	snprintf(dev, 13, "%s", rem.dev);
+	*owner = rem.has_owner;
+	*window = hifi_remote_window_open(&rem, ms_now());
+	owner_unlock();
 }
 
 /* ------------------------------------------------------------------ publishing */

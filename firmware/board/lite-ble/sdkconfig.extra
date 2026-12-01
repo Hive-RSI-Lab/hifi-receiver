@@ -1,0 +1,30 @@
+# lite-main with the Bluetooth setup link (hifi.hivelab.ca BLE.md): the
+# controller in dual mode and Bluedroid's GATT server only (no GATT client,
+# no scanning), BLE pairing (SMP) on. BLE.md "What the board can afford",
+# step 1: the measuring build; no Wi-Fi buffer cuts here.
+CONFIG_BTDM_CTRL_MODE_BTDM=y
+CONFIG_BTDM_CTRL_BLE_MAX_CONN=1
+CONFIG_BT_BLE_ENABLED=y
+CONFIG_BT_GATTS_ENABLE=y
+# CONFIG_BT_GATTC_ENABLE is not set
+CONFIG_BT_BLE_SMP_ENABLE=y
+CONFIG_BT_GATT_MAX_SR_PROFILES=2
+CONFIG_BT_GATT_MAX_SR_ATTRIBUTES=20
+CONFIG_HIFI_BLE_SETUP=y
+# Flash trims (BLE.md: debug strings first). esp_err_to_name's table and
+# ESP_LOGI/LOGD strings are compiled out; squeezelite's own LOG_* stay.
+# CONFIG_ESP_ERR_TO_NAME_LOOKUP is not set
+CONFIG_LOG_DEFAULT_LEVEL_WARN=y
+CONFIG_LOG_MAXIMUM_EQUALS_DEFAULT=y
+# CONFIG_LOG_DEFAULT_LEVEL_INFO is not set
+CONFIG_LOG_DEFAULT_LEVEL=2
+# CONFIG_WIFI_LOG_DEFAULT_LEVEL_INFO is not set
+CONFIG_WIFI_LOG_DEFAULT_LEVEL_WARN=y
+# The CA bundle: IDF's common list (DigiCert, GlobalSign, USERTrust, Amazon,
+# GTS...: the relay, Spotify, GitHub) plus Let's Encrypt's roots, which it
+# lacks and GitHub's release downloads chain to. About 44 KB less than the full
+# Mozilla list; a site under another CA fails its TLS check.
+# CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL is not set
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN=y
+CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE_PATH="components/hifi/certs/isrg_roots.pem"

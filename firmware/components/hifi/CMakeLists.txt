@@ -15,6 +15,11 @@ else()
 	list(APPEND srcs esp/board_lite.c)
 endif()
 
+# the Bluetooth setup link (board/lite-ble, hifi.hivelab.ca BLE.md)
+if(CONFIG_HIFI_BLE_SETUP)
+	list(APPEND srcs esp/hifi_ble_esp.c)
+endif()
+
 # the lab build (board/lite-lab): experiments a signed command starts and stops
 if(CONFIG_HIFI_LAB)
 	list(APPEND srcs esp/hifi_lab_esp.c esp/lab_espnow.c esp/lab_lanscan.c esp/lab_forge.c esp/lab_wifidrop.c esp/lab_crafted.c)
