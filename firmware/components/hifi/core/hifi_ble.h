@@ -180,8 +180,11 @@ bool hifi_ble_setup_check(hifi_ble_setup_t *s, uint64_t now_ms, bool link_up, bo
 /* The info's wifi state for a join asked for over BLE or POST /api/v1/wifi:
  * joining until an address arrives on that network, else fail with why. The
  * page shows "wrong password" or "network not found" from the reason. */
-#define HIFI_BLE_JOIN_AUTH_N 2        /* auth refusals in a row: the password */
-#define HIFI_BLE_JOIN_NO_AP_N 3       /* scans that didn't find it */
+/* The wifi-manager tries a new network once (WIFI_CONNECTING_NEW_STATE: one esp_wifi_connect,
+ * then back to the old ssid on the first lost-connection), so one refusal or one
+ * not-found for the asked network is the answer. */
+#define HIFI_BLE_JOIN_AUTH_N 1        /* auth refusals: the password */
+#define HIFI_BLE_JOIN_NO_AP_N 1       /* scans that didn't find it */
 #define HIFI_BLE_JOIN_NO_IP_MS 20000  /* associated, no address by then: no_ip */
 #define HIFI_BLE_JOIN_MS 45000        /* no address by then: fail (the page waits 90 s) */
 #define HIFI_BLE_JOIN_KEEP_MS 300000  /* a fail shows this long, or until the next join */
