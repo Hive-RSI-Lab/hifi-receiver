@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Fail if a built x509_crt_bundle lacks a root the receiver depends on.
 
-Boards that trim IDF's CA bundle (CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN
-plus components/hifi/certs/extra_roots.pem) must still trust every chain these
-hosts can present:
+Every board's CA bundle (IDF's full list plus components/hifi/certs/
+full_extra_roots.pem, or its common list plus extra_roots.pem) must trust every
+chain these hosts can present:
   - hifi.hivelab.ca and the relay: Cloudflare Universal SSL, which issues from
     Let's Encrypt, Google Trust Services or SSL.com (SSL.com cross-signed by Certum)
   - github.com (USERTrust) and its release downloads (ISRG)

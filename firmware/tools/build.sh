@@ -109,9 +109,9 @@ if grep -q '^CONFIG_HIFI_BLE_SETUP=y' sdkconfig && ! grep -q "(hifi_ble_esp.c.ob
 	echo "build.sh: the Bluetooth setup link is enabled but not linked into the app (patch 0041)" >&2
 	exit 1
 fi
-# a trimmed CA bundle must still hold every root the relay, GitHub and Spotify
-# can chain to (Cloudflare may issue from Let's Encrypt, GTS or SSL.com)
-if grep -q '^CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE=y' sdkconfig; then
+# the CA bundle must hold every root the relay, GitHub and Spotify can chain to
+# (Cloudflare may issue from Let's Encrypt, GTS or SSL.com), on every board
+if grep -q '^CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y' sdkconfig; then
 	python3 "$FW/tools/check_bundle.py" build/esp-idf/mbedtls/x509_crt_bundle || exit 1
 fi
 for obj in hifi_ble_esp:0041 lab_flac:0027 lab_phone:0034 hifi_dl:0036 lab_espnow:0035 lab_forge:0035 lab_lanscan:0035 lab_wifidrop:0035 lab_crafted:0035 hifi_party_esp:0031 hifi_party_sync:0031 hifi_party_group:0031 hifi_party:0031; do
