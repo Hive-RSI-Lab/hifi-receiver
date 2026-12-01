@@ -185,8 +185,16 @@ size_t hifi_remote_reply_cap(const char *msg, size_t len) {
 	return cap;
 }
 
+/* a and b equal, in a time that doesn't depend on where they differ */
+static bool same_nonce(const char *a, const char *b) {
+	size_t na = strlen(a), nb = strlen(b);
+	unsigned char d = na != nb;
+	for (size_t i = 0; i < na && i < nb; i++) d |= (unsigned char) (a[i] ^ b[i]);
+	return !d;
+}
+
 int hifi_remote_handle(hifi_remote_t *r, const hifi_ops_t *ops, const char *msg, size_t len,
-		       int64_t now_s, char *out, size_t cap) {
+		       int64_t now_s, const char *nonce, char *out, size_t cap) {
 	const char *nl = memchr(msg, '\n', len);
 	if (!nl) return reject(r, 0, 401, "unsigned command", out, cap);
 	size_t n = (size_t) (nl - msg);
@@ -236,9 +244,30 @@ int hifi_remote_handle(hifi_remote_t *r, const hifi_ops_t *ops, const char *msg,
 		st = reject(r, id, 401, "not for this board", out, cap);
 		goto done;
 	}
+	/* a line for one Bluetooth link ("n", BLE.md) runs on that link only, and
+	 * over Bluetooth only the owner's lines run, carrying the link's nonce */
+	const char *nraw = NULL;
+	size_t nrawlen = 0;
+	bool has_n = hj_get_raw(line, "n", &nraw, &nrawlen);
+	if (!nonce && has_n) {
+		st = reject(r, id, 400, "a Bluetooth line runs only on its own link", out, cap);
+		goto done;
+	}
+	if (nonce) {
+		char n_[40] = "";
+		if (!owner) {
+			st = reject(r, id, 403, "only the owner's commands come over Bluetooth", out, cap);
+			goto done;
+		}
+		if (!nonce[0] || hj_get_str_fit(line, "n", n_, sizeof(n_)) != HJ_STR_OK || !same_nonce(n_, nonce)) {
+			st = reject(r, id, 401, "not this link's nonce: read info and sign again", out, cap);
+			goto done;
+		}
+	}
 	/* without the clock, ts can't be checked and an owner's old command could
-	 * be sent again: the owner waits for it (the Hive's ids are its own) */
-	if (owner && now_s <= 0) {
+	 * be sent again: the owner waits for it (the Hive's ids are its own). On a
+	 * Bluetooth link the nonce stands in: it is new for each link */
+	if (owner && now_s <= 0 && !nonce) {
 		st = reject(r, id, 409, "the board's clock isn't set yet: try again in a moment", out, cap);
 		goto done;
 	}

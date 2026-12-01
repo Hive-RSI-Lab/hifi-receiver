@@ -1063,7 +1063,7 @@ static void test_ws_frames(void) {
 static hifi_remote_t rem;
 
 static int remote(const char *msg, int64_t now) {
-	return hifi_remote_handle(&rem, &ops, msg, strlen(msg), now, out, sizeof(out));
+	return hifi_remote_handle(&rem, &ops, msg, strlen(msg), now, NULL, out, sizeof(out));
 }
 
 static void test_remote(void) {
@@ -1171,7 +1171,7 @@ static void test_remote(void) {
 	m = signed_msg("{\"v\":1,\"dev\":\"240ac4123456\",\"id\":1761700001700,\"ts\":1761700005,\"method\":\"GET\",\"path\":\"/api/v1/info\",\"body\":{}}");
 	char small[48];
 	unsigned long acc = rem.accepted, rej = rem.rejected;
-	CHECK(hifi_remote_handle(&rem, &ops, m, strlen(m), 0, small, sizeof(small)) == 500);
+	CHECK(hifi_remote_handle(&rem, &ops, m, strlen(m), 0, NULL, small, sizeof(small)) == 500);
 	CHECK(strlen(small) < sizeof(small));
 	CHECK(rem.accepted == acc && rem.rejected == rej + 1); /* counted once, as rejected */
 	free(m);
@@ -1264,6 +1264,85 @@ static void test_owner(void) {
 	CHECK(remote(m, T) == 401);
 	free(m);
 	as_owner = false;
+}
+
+static int remote_ble(const char *msg, int64_t now, const char *nonce) {
+	return hifi_remote_handle(&rem, &ops, msg, strlen(msg), now, nonce, out, sizeof(out));
+}
+
+/* commands over a Bluetooth link (projects/hifi-site/BLE.md): the link's
+ * nonce stands in for the clock a board in setup doesn't have */
+static void test_ble_nonce(void) {
+	memset(&rem, 0, sizeof(rem));
+	snprintf(rem.dev, sizeof(rem.dev), "240ac4123456");
+	rem.verify = verify;
+	uint8_t ok[32];
+	CHECK(hifi_remote_parse_key(OWNER_PUB_HEX, ok));
+	hifi_remote_set_owner(&rem, ok);
+	CHECK(hifi_remote_set_keys(&rem, PUB_HEX) == 1);
+	rem.save = 0;
+	const char *N = "0123456789abcdef0123456789abcdef";
+	const int64_t T = 1761700000;
+	as_owner = true;
+
+	/* no clock: the right nonce runs, with no ts at all */
+	char *m = signed_msg("{\"v\":1,\"n\":\"0123456789abcdef0123456789abcdef\",\"dev\":\"240ac4123456\",\"id\":100,\"method\":\"GET\",\"path\":\"/api/v1/info\",\"body\":null}");
+	CHECK(remote_ble(m, 0, N) == 200);
+	CHECK(rem.owner_last_id == 100);
+	CHECK(remote_ble(m, 0, N) == 409); /* the id must still go up: a replay on the same link */
+	CHECK_HAS(out, "stale");
+	/* the same line on the relay, or on a later link, never runs */
+	CHECK(remote(m, T) == 400);
+	CHECK_HAS(out, "own link");
+	CHECK(remote(m, 0) == 400);
+	CHECK(remote_ble(m, 0, "fedcba9876543210fedcba9876543210") == 401);
+	CHECK_HAS(out, "nonce");
+	CHECK(remote_ble(m, 0, "") == 401); /* a link with no nonce takes nothing */
+	CHECK(rem.owner_last_id == 100); /* none of those moved the id clock */
+	free(m);
+
+	/* a nonce that is a prefix of the link's, or longer than it, is wrong */
+	m = signed_msg("{\"v\":1,\"n\":\"0123456789abcdef\",\"dev\":\"240ac4123456\",\"id\":101,\"method\":\"GET\",\"path\":\"/api/v1/info\",\"body\":null}");
+	CHECK(remote_ble(m, 0, N) == 401);
+	free(m);
+	m = signed_msg("{\"v\":1,\"n\":\"0123456789abcdef0123456789abcdef00\",\"dev\":\"240ac4123456\",\"id\":102,\"method\":\"GET\",\"path\":\"/api/v1/info\",\"body\":null}");
+	CHECK(remote_ble(m, 0, N) == 401);
+	free(m);
+	/* n that isn't a string, and no n at all */
+	m = signed_msg("{\"v\":1,\"n\":5,\"dev\":\"240ac4123456\",\"id\":103,\"method\":\"GET\",\"path\":\"/api/v1/info\",\"body\":null}");
+	CHECK(remote_ble(m, 0, N) == 401);
+	CHECK(remote(m, T) == 400); /* still a Bluetooth line: refused on the relay */
+	free(m);
+	m = signed_msg("{\"v\":1,\"dev\":\"240ac4123456\",\"id\":104,\"ts\":1761700000,\"method\":\"GET\",\"path\":\"/api/v1/info\",\"body\":null}");
+	CHECK(remote_ble(m, T, N) == 401); /* a relay line doesn't run over Bluetooth */
+	free(m);
+	CHECK(rem.owner_last_id == 100);
+
+	/* with the clock set, ts is checked over Bluetooth too */
+	m = signed_msg("{\"v\":1,\"n\":\"0123456789abcdef0123456789abcdef\",\"dev\":\"240ac4123456\",\"id\":110,\"ts\":1761600000,\"method\":\"GET\",\"path\":\"/api/v1/info\",\"body\":null}");
+	CHECK(remote_ble(m, T, N) == 409);
+	CHECK_HAS(out, "ts");
+	free(m);
+	m = signed_msg("{\"v\":1,\"n\":\"0123456789abcdef0123456789abcdef\",\"dev\":\"240ac4123456\",\"id\":111,\"ts\":1761700000,\"method\":\"GET\",\"path\":\"/api/v1/state\",\"body\":null}");
+	CHECK(remote_ble(m, T, N) == 200);
+	free(m);
+
+	/* the owner's rights are the same as on the relay: no firmware, no relay */
+	m = signed_msg("{\"v\":1,\"n\":\"0123456789abcdef0123456789abcdef\",\"dev\":\"240ac4123456\",\"id\":120,\"method\":\"POST\",\"path\":\"/api/v1/ota/begin\",\"body\":{\"size\":1000}}");
+	CHECK(remote_ble(m, 0, N) == 403);
+	free(m);
+
+	/* an "n" inside the body isn't the envelope's: the relay takes the line */
+	m = signed_msg("{\"v\":1,\"dev\":\"240ac4123456\",\"id\":130,\"ts\":1761700000,\"method\":\"GET\",\"path\":\"/api/v1/state\",\"body\":{\"n\":\"x\"}}");
+	CHECK(remote(m, T) == 200);
+	free(m);
+
+	/* the Hive's key never runs over Bluetooth, nonce or not */
+	as_owner = false;
+	m = signed_msg("{\"v\":1,\"n\":\"0123456789abcdef0123456789abcdef\",\"dev\":\"240ac4123456\",\"id\":7,\"ts\":1761700000,\"method\":\"GET\",\"path\":\"/api/v1/info\",\"body\":null}");
+	CHECK(remote_ble(m, T, N) == 403);
+	CHECK(rem.last_id == 0);
+	free(m);
 }
 
 static int pair(const char *line, uint64_t now) {
@@ -1573,6 +1652,7 @@ int main(int argc, char **argv) {
 	test_ws_frames();
 	test_remote();
 	test_owner();
+	test_ble_nonce();
 	test_pair();
 	test_trial();
 	test_restart_hold();

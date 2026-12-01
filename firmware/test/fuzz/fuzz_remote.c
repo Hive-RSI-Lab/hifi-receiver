@@ -28,7 +28,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *d, size_t n) {
 	memcpy(msg, d + 1, n - 1);
 	size_t cap = hifi_remote_reply_cap(msg, n - 1);
 	char *out = malloc(cap);
-	int st = hifi_remote_handle(&rem, ops, msg, n - 1, now, out, cap);
+	int st = hifi_remote_handle(&rem, ops, msg, n - 1, now, NULL, out, cap);
 	FUZZ_ASSERT(st >= 100 && st < 600);
 	FUZZ_ASSERT(strlen(out) < cap);
 	FUZZ_ASSERT(hj_valid_object(out));
