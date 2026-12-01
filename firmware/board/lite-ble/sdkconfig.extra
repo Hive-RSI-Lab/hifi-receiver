@@ -22,9 +22,10 @@ CONFIG_LOG_DEFAULT_LEVEL=2
 CONFIG_WIFI_LOG_DEFAULT_LEVEL_WARN=y
 # The CA bundle: IDF's common list (DigiCert, GlobalSign, USERTrust, Amazon,
 # GTS...: the relay, Spotify, GitHub) plus Let's Encrypt's roots, which it
-# lacks and GitHub's release downloads chain to. About 44 KB less than the full
+# lacks and GitHub release downloads chain to, and SSL.com (Cloudflare may issue
+# the relay's certificate from it). About 40 KB less than the full
 # Mozilla list; a site under another CA fails its TLS check.
 # CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL is not set
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN=y
 CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE=y
-CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE_PATH="components/hifi/certs/isrg_roots.pem"
+CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE_PATH="components/hifi/certs/extra_roots.pem"
