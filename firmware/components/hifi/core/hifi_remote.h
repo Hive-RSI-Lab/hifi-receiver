@@ -121,9 +121,17 @@ void hifi_remote_dev_id(const uint8_t mac[6], char out[13]);
  * commands wait for it: 409). A rejected command (401 bad or missing
  * signature, wrong dev; 409 old id or ts too far off; 400 not a command) has
  * no effect.
+ *
+ * nonce is NULL on the relay and the LAN. On a Bluetooth link it is that
+ * link's nonce (info.nonce, new for each link and each setup mode; BLE.md):
+ * only the owner's lines run there (403 otherwise), each must carry
+ * "n":"<nonce>" (401 if it doesn't match), and with the nonce for freshness
+ * they run before the clock is set (ts is still checked once it is). A line
+ * with "n" is refused where nonce is NULL (400), so a line signed for one
+ * link never runs through the relay.
  */
 int hifi_remote_handle(hifi_remote_t *r, const hifi_ops_t *ops, const char *msg, size_t len,
-		       int64_t now_s, char *out, size_t cap);
+		       int64_t now_s, const char *nonce, char *out, size_t cap);
 
 /* The reply buffer a message needs (a capture is large). */
 size_t hifi_remote_reply_cap(const char *msg, size_t len);
