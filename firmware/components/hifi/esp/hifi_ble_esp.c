@@ -57,13 +57,14 @@ typedef struct {
 	char data[HIFI_BLE_LINE_MAX + 1];
 } item_t;
 
-/* 23e5745f-51ea-4dd3-89d9-45f99143568d, little-endian; the characteristics
- * replace its last two bytes (byte 0 and 1 here) */
-#define UUID_BASE 0x45, 0xf9, 0x91, 0x43, 0xd3, 0x4d, 0xea, 0x51, 0x5f, 0x74, 0xe5, 0x23
-static const uint8_t SVC_UUID[16] = {0x8d, 0x56, 0x89, 0xd9, UUID_BASE};
-static const uint8_t INFO_UUID[16] = {0x01, 0x56, 0x89, 0xd9, UUID_BASE};
-static const uint8_t RX_UUID[16] = {0x02, 0x56, 0x89, 0xd9, UUID_BASE};
-static const uint8_t TX_UUID[16] = {0x03, 0x56, 0x89, 0xd9, UUID_BASE};
+/* 23e5745f-51ea-4dd3-89d9-45f99143568d, little-endian (the whole 16 bytes
+ * reversed); the characteristics replace its last two bytes (byte 0 and 1
+ * here): ...5601, ...5602, ...5603 */
+#define UUID_BASE 0x43, 0x91, 0xf9, 0x45, 0xd9, 0x89, 0xd3, 0x4d, 0xea, 0x51, 0x5f, 0x74, 0xe5, 0x23
+static const uint8_t SVC_UUID[16] = {0x8d, 0x56, UUID_BASE};
+static const uint8_t INFO_UUID[16] = {0x01, 0x56, UUID_BASE};
+static const uint8_t RX_UUID[16] = {0x02, 0x56, UUID_BASE};
+static const uint8_t TX_UUID[16] = {0x03, 0x56, UUID_BASE};
 
 enum { IDX_SVC, IDX_INFO_C, IDX_INFO, IDX_RX_C, IDX_RX, IDX_TX_C, IDX_TX, IDX_TX_CCCD, IDX_N };
 static const uint16_t UUID_PRI = ESP_GATT_UUID_PRI_SERVICE, UUID_DECL = ESP_GATT_UUID_CHAR_DECLARE,
