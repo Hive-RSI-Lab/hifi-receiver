@@ -280,7 +280,10 @@ esp_err_t hifi_net_upload_handler(httpd_req_t *req) {
 #define HIFI_FIND_URL "https://hifi.hivelab.ca/api/announce"
 #endif
 #define FIND_EVERY_MS (5 * 60 * 1000)
-#define FIND_MIN_HEAP (40 * 1024)
+/* The post itself needs only its 6 KB task stack from internal RAM: TLS (mbedTLS)
+ * and the HTTP buffers sit in PSRAM. A Bluetooth build idles near 17 KB free
+ * internal, so a 40 KB gate skipped every post. Keep 8 KB beside the stack. */
+#define FIND_MIN_HEAP (6144 + 8 * 1024)
 
 static volatile bool find_busy;
 static TimerHandle_t find_timer;
