@@ -897,6 +897,12 @@ static void test_wifi_remote_api(void) {
 	relay_key[0] = '\0';
 	CHECK(api("POST", "/api/v1/remote", "{\"url\":\"wss://bench.example.net/v1/dev\"}") == 400);
 	CHECK(api("POST", "/api/v1/remote", "{\"url\":\"wss://bench.example.net/v1/dev\",\"key\":\"abcd\"}") == 400);
+	/* "new": the board makes its own key (the stored one is cleared, so the relay task makes it) */
+	snprintf(relay_key, sizeof(relay_key), "%s", K);
+	CHECK(api("POST", "/api/v1/remote", "{\"url\":\"wss://site.example/api/board/<dev>\",\"key\":\"new\"}") == 200);
+	CHECK_STR(relay_key, "");
+	CHECK_HAS(out, "\"transport\":\"ws\"");
+	CHECK(api("POST", "/api/v1/remote", "{\"url\":\"wss://site.example/api/board/<dev>\",\"key\":\"New\"}") == 400);
 	snprintf(b, sizeof(b), "{\"url\":\"wss://bad host/v1/dev\",\"key\":\"%s\"}", K);
 	CHECK(api("POST", "/api/v1/remote", b) == 400);
 	snprintf(b, sizeof(b), "{\"url\":\"ws://bench.example.net/v1/dev\",\"key\":\"%s\"}", K);

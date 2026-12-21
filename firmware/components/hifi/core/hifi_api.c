@@ -1106,12 +1106,17 @@ static int r_remote(const hifi_ops_t *ops, bool post, const char *body, char *ou
 		char host[HIFI_WS_HOST_MAX], path[HIFI_WS_PATH_MAX];
 		int port;
 		if (ws && hifi_ws_url_parse(url, host, &port, path)) return error(out, cap, 400, "that wss:// url can't be dialled");
-		if (ws && !hifi_ws_key_ok(key)) return error(out, cap, 400, "a wss:// link needs its key: 64 hex digits");
-		if (!ws) key[0] = '\0';
+		/* "new": the board makes its own key at the relay's next start (hifi_relay.c make_key), as at
+		 * first boot, for a relay that trusts the first key it sees (hifi.hivelab.ca), so no one else
+		 * ever holds it */
+		bool fresh = ws && !strcmp(key, "new");
+		if (ws && !fresh && !hifi_ws_key_ok(key))
+			return error(out, cap, 400, "a wss:// link needs its key: 64 hex digits, or \"new\" for one the board makes");
+		if (!ws || fresh) key[0] = '\0';
 		if (!prefix[0] || strpbrk(prefix, "+#/ ")) return error(out, cap, 400, "prefix must be one topic level");
 		/* the service token goes into the dial's headers: nothing that could start another one */
 		char hd[HIFI_WS_HEADERS_MAX];
-		if (ws && hifi_ws_headers(hd, sizeof(hd), user, pw, "000000000000", key) < 0)
+		if (ws && hifi_ws_headers(hd, sizeof(hd), user, pw, "000000000000", fresh ? "0000000000000000000000000000000000000000000000000000000000000000" : key) < 0)
 			return error(out, cap, 400, "user and password must be printable, with a password when there is a user");
 		if (ops->remote_set(url, user, pw, prefix, key)) return error(out, cap, 500, "couldn't save the relay settings");
 	}
