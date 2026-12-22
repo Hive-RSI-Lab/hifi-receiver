@@ -90,6 +90,9 @@ class API(unittest.TestCase):
             ("volume", {"mute": True}, lambda s: s["audio"]["mute"]),
             ("eq", {"gains": [3] * 10}, lambda s: s["audio"]["eq"] == [3] * 10),
             ("sub", {"level_db": -13, "on": False}, lambda s: (s["audio"]["sub"]["level_db"], s["audio"]["sub"]["on"]) == (-13.5, False)),
+            ("sub", {"high": True}, lambda s: (s["audio"]["sub"]["level_db"], s["audio"]["sub"]["high"]) == (-13.5, True)),
+            ("sub", {"level_db": -6}, lambda s: s["audio"]["sub"]["level_db"] == -6),
+            ("sub", {"high": False}, lambda s: (s["audio"]["sub"]["level_db"], s["audio"]["sub"]["high"]) == (-9, False)),
             ("ir/learn", {"action": "volup"}, lambda s: s["ir"]["learning"] == "volup"),
             ("ir/forget", {}, lambda s: s["ir"]["learned"] == []),
             ("loudness", {"boost_db": 6}, lambda s: s["audio"]["boost"]["db"] == 6),
@@ -125,6 +128,7 @@ class API(unittest.TestCase):
                            ("channel", {}), ("channel", {"channel": "centre"}),
                            ("wifi", {"ssid": "x" * 31 + "\u00e9", "password": "p"}),  # 33 bytes
                            ("wifi", {"ssid": "Home", "password": "p" * 65}),
+                           ("sub", {"high": True, "level_db": -6}),
                            ("sub", {"level_db": -8.5})):  # over Lite's caps.sub.max_db
             code, s = self.m.post(path, body)
             self.assertEqual(code, 400, (path, body))
@@ -331,7 +335,7 @@ class Browser(unittest.TestCase):
         m = Mock()
         try:
             d = self.dom(m, "#sound")
-            for want in ("Loudness", "Boost", "Heat cap", "a fan helps", "Speaker output", "Mono"):
+            for want in ("Loudness", "Boost", "Heat cap", "a fan helps", "Speaker output", "Mono", "Extra 3 dB"):
                 self.assertIn(want, d)
             self.assertNotIn("Lights", self.dom(m, "#setup"))  # Lite has no LED test or backlight
         finally:
@@ -340,7 +344,9 @@ class Browser(unittest.TestCase):
     def test_ultra_shows_lights_and_no_speaker_output(self):
         m = Mock(model="ultra")
         try:
-            self.assertNotIn("Speaker output", self.dom(m, "#sound"))
+            d = self.dom(m, "#sound")
+            self.assertNotIn("Speaker output", d)
+            self.assertNotIn("Extra ", d)  # its subs already reach 0 dB
             d = self.dom(m, "#setup")
             for want in ("Lights", "Backlight", "Light every LED"):
                 self.assertIn(want, d)

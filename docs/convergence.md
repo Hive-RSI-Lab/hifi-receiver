@@ -34,7 +34,7 @@ Their minors and what became of them:
 | Minor | What | Done |
 |---|---|---|
 | R4-PAD-1, R4-ALS-3 | The mute's sense transistor drifts with temperature. At 70 C, a slow unplug leaves -0.33 V at worst, against -1.61 V unmuted. | R36/R38 100R -> 1k, which divides that further and limits an ESD strike on the tip. Bring-up: scope SUB_L and +5V on a warm unplug. |
-| R4-ALS-1 | A minimum-Vth 2N7002 leaks on the sub line's negative peaks when warm (0.1-0.4 % THD at -6 dB). | The sub cap is now -9 dB (0.014 % worst corner). |
+| R4-ALS-1 | A minimum-Vth 2N7002 leaks on the sub line's negative peaks when warm (0.1-0.4 % THD at -6 dB). | The sub cap is now -9 dB (0.014 % worst corner). The owner can opt in to -6 dB ("Extra 3 dB", off by default). |
 | R4-PAD-5, R4-ALS-2 | squeezelite's codec init put the sub outs at 0 dB for 2 s before the cap applied. | The init (`patches/0001`) now starts them at the cap. |
 | R4-PAD-7, R4-ALS-6 | Stale firmware constants. | Already fixed (commit 6db7273; the reviewers read the tree before it). |
 | R4-ALS-4 | No TVS at the sub RCA: an 8 kV strike puts 31.5 V on the mute FETs' gates. | Open: a PESD5V0S2BT (C49338) at J3 at the next layout touch. The 1k build-out cuts the strike current. |

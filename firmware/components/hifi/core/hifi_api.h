@@ -32,6 +32,7 @@ typedef struct {
 	int sub_count;
 	bool sub_crossover, sub_per_sub;
 	float sub_max_db;  /* the highest sub level the board sets (Lite -9: its mute FETs) */
+	float sub_high_db; /* the same with sub_high on (ops->sub_high boards) */
 	int zones;
 	bool eth;
 	float pdo_v_max;
@@ -103,6 +104,7 @@ typedef struct {
 	const char *dj_guard_tripped;
 	bool sub_on;
 	float sub_db;
+	bool sub_can_high, sub_high; /* the board has the switch; it's on */
 	hifi_chan_t channel;
 	float eq[HIFI_EQ_BANDS];
 	int volume, max_volume;   /* hifi_vol.h */
@@ -196,6 +198,10 @@ typedef struct {
 	/* on: -1 leaves it; db: NaN leaves it, else set as near as the
 	 * hardware can. Returns the level it set. */
 	float (*set_sub)(int on, float db);
+	/* The sub's higher ceiling: -1 leaves it. Returns whether it is on. The
+	 * level never rises with it, and comes down when it goes off. NULL: the
+	 * board has no such switch */
+	bool (*sub_high)(int on);
 	/* NULL: the board has no channel mode. 0 ok */
 	int (*set_channel)(hifi_chan_t c);
 	int (*set_eq)(const float gains_db[HIFI_EQ_BANDS]);

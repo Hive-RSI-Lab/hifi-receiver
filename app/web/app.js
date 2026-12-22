@@ -768,10 +768,15 @@ function channelCard() {
 
 function subCard() {
   const s = S.audio.sub, c = I.caps.sub;
+  const max = (s.high ? c.high_db : c.max_db) ?? 6;
   const rows = [h('div.row', {}, h('span.grow', {}, 'Sub outputs'), onOff(s.on, (on) => set('sub', { on })))];
   if (s.on) {
-    rows.push(line('Level', { min: -30, max: c.max_db ?? 6, step: 0.5 }, s.level_db, ' dB', (x) => set('sub', { level_db: x })));
-    if ((c.max_db ?? 6) < 0) rows.push(h('p.dim', {}, `This model's sub outputs top out at ${c.max_db} dB.`));
+    rows.push(line('Level', { min: -30, max, step: 0.5 }, s.level_db, ' dB', (x) => set('sub', { level_db: x })));
+    if (c.high_db != null) {
+      rows.push(h('div.row', {}, h('span.grow', {}, `Extra ${c.high_db - c.max_db} dB`), onOff(s.high, (high) => set('sub', { high }))),
+        h('p.dim', {}, `Lets Level go up to ${c.high_db} dB instead of ${c.max_db} dB. On a few units, in a warm box, ` +
+          'this adds slight distortion (under 0.5 %) that you are unlikely to hear on a subwoofer.'));
+    } else if (max < 0) rows.push(h('p.dim', {}, `This model's sub outputs top out at ${max} dB.`));
     if (c.crossover) {
       rows.push(line('Crossover', { min: 40, max: 160, step: 5 }, s.xover_hz, ' Hz', (x) => set('sub', { xover_hz: x })));
       rows.push(h('div.row', {}, h('span.grow', {}, 'Take the deep bass off the main speakers'),
