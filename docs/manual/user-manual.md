@@ -281,7 +281,30 @@ press **Join**.
   the 2.4 GHz one. The receiver cannot use 5 GHz.
 - **Hotel or guest Wi-Fi:** a network with a sign-in page will not work.
 - **The setup network comes back** if the receiver cannot reach the saved
-  network [TBD: bring-up: how long it waits first].
+  network: after 10 minutes, or at once if it can't join when it starts. It
+  then has a password of its own, not `squeezelite` (*New router*, below).
+
+### New router or Wi-Fi password
+
+- **Easiest:** give the new router the same network name and password as the
+  old one. The receiver joins it by itself.
+- **While the old Wi-Fi still works:** in the app, open **Setup → Wi-Fi** and
+  join the new network before you switch the old one off.
+- **If the old Wi-Fi is already gone:** connect the receiver to a computer
+  by USB-C and open its serial console at 115200 baud (section 14). Type
+  this with your own network name and password, then press Enter:
+
+  ```
+  api wifi "{\"ssid\": \"your network\", \"password\": \"your password\"}"
+  ```
+
+  Unplug it from the computer and put it back on its charger.
+
+**The setup network's own password.** Once the receiver has joined a Wi-Fi
+network, `squeezelite` no longer opens its setup network. Each receiver makes
+a random password for it instead. To read it, type `nvs_get ap_pwd str` on
+the same USB console. After a factory reset the password is `squeezelite`
+again.
 
 ### Finding it on the network
 
@@ -530,8 +553,9 @@ remote keys it has learned.
 - **From the app:** **Setup → About and diagnostics → Factory reset**.
   The same card has **Restart**.
 - **There is no button combination.** If the receiver has lost your Wi-Fi,
-  its own `hifi-lite-…` network comes back (section 6), and the app is
-  reachable on it.
+  its own `hifi-lite-…` network comes back, and the app is reachable on it.
+  That network then has its own password (section 6, *New router or Wi-Fi
+  password*).
 - **Afterwards:** the status light blinks and the `hifi-lite-…` setup
   network comes back. Set it up again as in section 6.
 
@@ -563,6 +587,7 @@ screen. Their patterns come with their firmware.]
 | No sound, the app says **Speakers off: the supply is out of range** | The charger's voltage is wrong | Try another charger and cable. |
 | Sound stops after loud playing for a long time, then returns | Overheating protection | Clear the vents. Leave space above. If the app shows **Amplifier fault**, press **Clear**. |
 | Hum from the subwoofer | A ground loop between the sub and another mains device | Plug the sub into the same power strip as the other gear. Try a different RCA cable. |
+| It went offline after a new router or Wi-Fi password | It still looks for the old network | See *New router or Wi-Fi password* (section 6). |
 | Spotify doesn't list it | Different network, or a guest network | Put the phone on the same Wi-Fi. Restart the Spotify app. |
 | AirPlay doesn't list it | Same as above | Same as above. |
 | The `.local` address won't open | Android or Windows lacks mDNS | Use the IP address from the router (section 6). |
