@@ -77,6 +77,16 @@ void hifi_remote_owner_forget(void);
 /* hex SHA-256 of the relay key (/api/v1/info), "" before the relay starts */
 void hifi_remote_key_hash(char out[65]);
 int hifi_remote_owner_api(bool post, const char *body, char *out, size_t cap);
+/* the Bluetooth setup link (hifi_ble_esp.c): a line in, its reply out (the
+ * relay's {"id","body","status"}); and the state its info shows */
+int hifi_remote_ble_line(const char *msg, size_t len, const char *nonce, char *out, size_t cap);
+void hifi_remote_ble_state(char dev[13], bool *owner, bool *window);
+/* hifi_ble_esp.c (CONFIG_HIFI_BLE_SETUP): the setup link, weak so it links
+ * into the app only (patch 0041's -u) */
+void hifi_ble_esp_start(void) __attribute__((weak));
+void hifi_ble_esp_hold(void) __attribute__((weak)); /* a - + hold: setup mode for its 90 s */
+void hifi_ble_esp_join(const char *ssid) __attribute__((weak)); /* a join asked for: the info shows how it goes */
+void hifi_chime_hello(void); /* the setup link's hello: the pairing chime */
 void hifi_ota_status(hifi_ota_status_t *out);
 /* the remote link's state and counters into n (link_*, tx/rx bytes), and
  * when it first came up, ms from power-up (0: not yet) */

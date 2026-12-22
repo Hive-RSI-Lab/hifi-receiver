@@ -265,7 +265,9 @@ one is a small hook in the patch, with the logic in `core/`.
   down to −45 dB in 1.5 dB steps (about 0.35 Vrms at full scale), set from
   squeezelite's codec init on; off powers the pair down. The −9 dB ceiling
   keeps the line's negative swing inside what the power-fail mute's
-  2N7002s pass cleanly (docs/review-4/als.md R4-ALS-1).
+  2N7002s pass cleanly (docs/review-4/als.md R4-ALS-1). The owner can raise it
+  to −6 dB (`POST sub {"high": true}`, "Extra 3 dB" in the app; NVS
+  `hifi_sub_high`, off by default).
 
 ## Plus and Ultra: the core board
 

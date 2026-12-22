@@ -1,0 +1,40 @@
+hifi-receiver: the Lite links no Ethernet or display panel drivers (it has neither), to make flash room for the Bluetooth setup link (BLE.md's 64 KB gate). Lite builds only (CONFIG_HIFI_LITE); the Max keeps both.
+
+diff --git a/components/display/display.c b/components/display/display.c
+--- a/components/display/display.c
++++ b/components/display/display.c
+@@ -81,7 +81,15 @@
+ 
+ struct GDS_Device *display;   
+ extern GDS_DetectFunc SSD1306_Detect, SSD132x_Detect, SH1106_Detect, SH1122_Detect, SSD1675_Detect, SSD1322_Detect, SSD1351_Detect, ST77xx_Detect, ILI9341_Detect;
++#include "sdkconfig.h"
++#ifdef CONFIG_HIFI_LITE
++/* hifi-receiver: the Lite has no screen, so no panel drivers are linked
++ * (about 60 KB of flash, room for the Bluetooth setup link); a display_config
++ * finds no driver and the board runs headless */
++GDS_DetectFunc *drivers[] = { NULL };
++#else
+ GDS_DetectFunc *drivers[] = { SH1106_Detect, SH1122_Detect, SSD1306_Detect, SSD132x_Detect, SSD1675_Detect, SSD1322_Detect, SSD1351_Detect, ST77xx_Detect, ILI9341_Detect, NULL };
++#endif
+ 
+ /****************************************************************************************
+  * 
+diff --git a/components/wifi-manager/network_ethernet.c b/components/wifi-manager/network_ethernet.c
+--- a/components/wifi-manager/network_ethernet.c
++++ b/components/wifi-manager/network_ethernet.c
+@@ -20,7 +20,15 @@
+ static const char* known_drivers[] = {"DM9051", "W5500", "LAN8720", NULL};
+ static network_ethernet_driver_t* network_driver = NULL;
+ extern network_ethernet_detect_func_t DM9051_Detect, W5500_Detect, LAN8720_Detect;
++#include "sdkconfig.h"
++#ifdef CONFIG_HIFI_LITE
++/* hifi-receiver: the Lite has no Ethernet, so no Ethernet drivers are linked
++ * (about 35 KB of flash, room for the Bluetooth setup link); an eth_config
++ * finds no driver and Wi-Fi is the only route */
++static network_ethernet_detect_func_t* drivers[] = {NULL};
++#else
+ static network_ethernet_detect_func_t* drivers[] = {DM9051_Detect, W5500_Detect, LAN8720_Detect, NULL};
++#endif
+ #define ETH_TIMEOUT_MS (30 * 1000)
+ 
+ /****************************************************************************************

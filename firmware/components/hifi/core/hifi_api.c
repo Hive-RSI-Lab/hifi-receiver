@@ -178,6 +178,7 @@ void hifi_api_write_state_part(const hifi_snapshot_t *s, const char *part, char 
 		hj_obj(&j, "sub");
 		hj_bool(&j, "on", s->sub_on);
 		hj_num(&j, "level_db", s->sub_db, 1);
+		if (s->sub_can_high) hj_bool(&j, "high", s->sub_high);
 		hj_obj_end(&j);
 		hj_arr(&j, "eq");
 		for (int i = 0; i < HIFI_EQ_BANDS; i++) hj_num(&j, NULL, s->eq[i], 1);
@@ -331,6 +332,7 @@ static int r_info(const hifi_ops_t *ops, char *out, size_t cap) {
 	hj_bool(&j, "crossover", i.caps.sub_crossover);
 	hj_bool(&j, "per_sub", i.caps.sub_per_sub);
 	hj_num(&j, "max_db", i.caps.sub_max_db, 1);
+	if (ops->sub_high) hj_num(&j, "high_db", i.caps.sub_high_db, 1);
 	hj_obj_end(&j);
 	hj_int(&j, "zones", i.caps.zones);
 	hj_bool(&j, "eth", i.caps.eth);
@@ -463,13 +465,22 @@ static int r_sub(const hifi_ops_t *ops, const char *body, char *out, size_t cap)
 	double db = NAN;
 	bool on, has_on = hj_get_bool(body, "on", &on), has_db = hj_get_num(body, "level_db", &db) ||
 	     hj_num_bad(body, "level_db");
+	bool high, has_high = hj_get_bool(body, "high", &high);
+	if (has_high) {
+		if (!ops->sub_high) return error(out, cap, 400, "high is not on this model");
+		/* alone, so a refused level can't leave half a request applied */
+		if (has_on || has_db) return error(out, cap, 400, "send high on its own");
+		ops->sub_high(high);
+		return r_state(ops, NULL, out, cap);
+	}
 	if (!has_on && !has_db) return error(out, cap, 400, "send level_db and/or on");
 	hifi_info_t i;
 	memset(&i, 0, sizeof(i));
 	ops->info(&i);
-	if (has_db && !(db >= -30 && db <= i.caps.sub_max_db)) {
+	float max = ops->sub_high && ops->sub_high(-1) ? i.caps.sub_high_db : i.caps.sub_max_db;
+	if (has_db && !(db >= -30 && db <= max)) {
 		char m[64];
-		snprintf(m, sizeof(m), "level_db must be -30 to %+.1f on this model", i.caps.sub_max_db);
+		snprintf(m, sizeof(m), "level_db must be -30 to %+.1f on this model", max);
 		return error(out, cap, 400, m);
 	}
 	ops->set_sub(has_on ? on : -1, (float) db);
@@ -1106,12 +1117,17 @@ static int r_remote(const hifi_ops_t *ops, bool post, const char *body, char *ou
 		char host[HIFI_WS_HOST_MAX], path[HIFI_WS_PATH_MAX];
 		int port;
 		if (ws && hifi_ws_url_parse(url, host, &port, path)) return error(out, cap, 400, "that wss:// url can't be dialled");
-		if (ws && !hifi_ws_key_ok(key)) return error(out, cap, 400, "a wss:// link needs its key: 64 hex digits");
-		if (!ws) key[0] = '\0';
+		/* "new": the board makes its own key at the relay's next start (hifi_relay.c make_key), as at
+		 * first boot, for a relay that trusts the first key it sees (hifi.hivelab.ca), so no one else
+		 * ever holds it */
+		bool fresh = ws && !strcmp(key, "new");
+		if (ws && !fresh && !hifi_ws_key_ok(key))
+			return error(out, cap, 400, "a wss:// link needs its key: 64 hex digits, or \"new\" for one the board makes");
+		if (!ws || fresh) key[0] = '\0';
 		if (!prefix[0] || strpbrk(prefix, "+#/ ")) return error(out, cap, 400, "prefix must be one topic level");
 		/* the service token goes into the dial's headers: nothing that could start another one */
 		char hd[HIFI_WS_HEADERS_MAX];
-		if (ws && hifi_ws_headers(hd, sizeof(hd), user, pw, "000000000000", key) < 0)
+		if (ws && hifi_ws_headers(hd, sizeof(hd), user, pw, "000000000000", fresh ? "0000000000000000000000000000000000000000000000000000000000000000" : key) < 0)
 			return error(out, cap, 400, "user and password must be printable, with a password when there is a user");
 		if (ops->remote_set(url, user, pw, prefix, key)) return error(out, cap, 500, "couldn't save the relay settings");
 	}

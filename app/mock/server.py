@@ -34,7 +34,8 @@ CONTROL = ("volup", "voldown", "toggle", "play", "pause", "stop", "next", "prev"
 IR_ACTIONS = ("volup", "voldown", "mute", "toggle", "next", "prev", "input", "power")
 
 CAPS = {
-    "lite": {"line_modes": ["dj_direct"], "sub": {"count": 2, "crossover": False, "per_sub": False, "max_db": -9.0},
+    "lite": {"line_modes": ["dj_direct"], "sub": {"count": 2, "crossover": False, "per_sub": False, "max_db": -9.0,
+                                                 "high_db": -6.0},
              "zones": 1, "eth": False, "pdo_v_max": 20, "channel": True, "led": False, "backlight": False},
     "plus": {"line_modes": ["dj_direct", "line"], "sub": {"count": 2, "crossover": True, "per_sub": True, "max_db": 0.0},
              "zones": 1, "eth": True, "pdo_v_max": 28, "channel": False, "led": True, "backlight": False},
@@ -67,6 +68,8 @@ def initial_state(model: str, ap: bool, pdo: tuple[float, float], fault: bool) -
     v, a = pdo
     pd_ok = v >= 9
     sub = {"on": True, "level_db": 0.0}
+    if "high_db" in CAPS[model]["sub"]:  # the switch for 3 dB more, off by default
+        sub.update(level_db=CAPS[model]["sub"]["max_db"], high=False)
     if CAPS[model]["sub"]["crossover"]:
         sub.update(xover_hz=80, mains_hp=False)
     if CAPS[model]["sub"]["per_sub"]:
@@ -406,10 +409,20 @@ class Receiver:
             if "invert" in b:
                 one["invert"] = boolean(b, "invert")
             return
+        if "high" in b:
+            if "high_db" not in c:
+                raise ValueError("high is not on this model")
+            if "on" in b or "level_db" in b:
+                raise ValueError("send high on its own")
+            sub["high"] = boolean(b, "high")
+            if not sub["high"]:
+                sub["level_db"] = min(sub["level_db"], c["max_db"])
+            return
+        top = c["high_db"] if sub.get("high") else c["max_db"]
         if "level_db" in b:  # the ES8388's LOUT2/ROUT2 in 1.5 dB steps on Lite (test-api.md)
             v = num(b, "level_db")
-            if not -30 <= v <= c["max_db"]:
-                raise ValueError(f"level_db must be -30 to {c['max_db']:+.1f} on this model")
+            if not -30 <= v <= top:
+                raise ValueError(f"level_db must be -30 to {top:+.1f} on this model")
             sub["level_db"] = round(v / 1.5) * 1.5
         if "on" in b:
             sub["on"] = boolean(b, "on")

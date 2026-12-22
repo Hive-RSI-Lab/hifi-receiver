@@ -241,12 +241,12 @@ firmware's rules for them: a volume outside 0–100 is a 400, not clamped.
 
 ```json
 "caps": {"line_modes": ["dj_direct"], "eq_bands": [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000],
-         "eq_min": -12, "eq_max": 12, "sub": {"count": 2, "crossover": false, "per_sub": false, "max_db": -9.0},
+         "eq_min": -12, "eq_max": 12, "sub": {"count": 2, "crossover": false, "per_sub": false, "max_db": -9.0, "high_db": -6.0},
          "zones": 1, "eth": false, "pdo_v_max": 20, "channel": true, "led": false, "backlight": false}
 ```
 
 On Plus, `line_modes` is `["dj_direct", "line"]`, and `crossover` and
-`per_sub` are `true` and `max_db` is 0. `sub.max_db` is the highest sub level the board allows (Lite: −9 dB, as its mute FETs leak above that). Ultra adds `"optical"` and `zones: 2`. `channel`
+`per_sub` are `true` and `max_db` is 0. `sub.max_db` is the highest sub level the board allows (Lite: −9 dB, as its mute FETs leak above that); `sub.high_db`, on Lite only, is the level its "Extra 3 dB" switch allows. Ultra adds `"optical"` and `zones: 2`. `channel`
 (Lite: the Speaker output card, stereo, left, right or mono), `led` and
 `backlight` (Plus and Ultra, Ultra: the Lights card on Setup) say which of
 those controls the app shows.
@@ -259,7 +259,7 @@ those controls the app shows.
 | `audio.mute` | bool |
 | `audio.max_volume` | 30–100 |
 | `audio.eq` | 10 gains in dB |
-| `audio.sub` | `{on, level_db}`, plus `xover_hz`, `mains_hp` and `subs: [{trim_db, delay_ms, invert}]` where caps say so |
+| `audio.sub` | `{on, level_db}`, plus `high` where caps have `high_db`, and `xover_hz`, `mains_hp` and `subs: [{trim_db, delay_ms, invert}]` where caps say so |
 | `audio.playing` | `{state: "play"\|"pause"\|"stop", title, artist, album, elapsed_s, duration_s}` or `null`; for Lyrion the text is `null` |
 | `audio.zone_b` | `{on, volume}` (Ultra) |
 | `audio.channel` | `stereo`, `left`, `right` or `mono` (the speaker side; set where `caps.channel`) |
@@ -277,7 +277,7 @@ those controls the app shows.
 |---|---|
 | `POST volume` | `{volume?, mute?, max_volume?}` |
 | `POST eq` | `{gains: [10]}` |
-| `POST sub` | `{on?, level_db?, xover_hz?, mains_hp?}`, or `{sub: i, trim_db?, delay_ms?, invert?}` for one sub |
+| `POST sub` | `{on?, level_db?, xover_hz?, mains_hp?}`, `{high}` alone, or `{sub: i, trim_db?, delay_ms?, invert?}` for one sub |
 | `POST zone` | `{zone: "b", on?, volume?}` |
 | `POST channel` | `{channel: "stereo"\|"left"\|"right"\|"mono"}` (where `caps.channel`) |
 | `POST led` | `{mode: "test"\|"auto"}` (where `caps.led`; replies `{ok: true}`) |

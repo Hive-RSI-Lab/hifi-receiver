@@ -99,6 +99,7 @@ static uint8_t pd_status;
 static hifi_input_t input = HIFI_INPUT_STREAM;
 static bool sub_on = true;
 static float sub_db = 0;
+static bool sub_high; /* the sub's ceiling is caps.sub_high_db (op_sub_high) */
 /* Boost and its lookahead limiter (k2388); ~1 KB, in PSRAM to spare the
  * internal heap */
 static EXT_RAM_ATTR hifi_boost_t boost;
@@ -706,6 +707,10 @@ static void chime_request(hifi_chime_kind_t k) {
 	if (tone_task) xTaskNotifyGive(tone_task);
 }
 
+/* The setup link's hello (hifi_ble_esp.c): the pairing chime, so the person
+ * hears which board answered */
+void hifi_chime_hello(void) { chime_request(HIFI_CHIME_PAIR); }
+
 /* Pairing mode on (for HIFI_PAIR_S, again from now if it was on) or off;
  * false when the Bluetooth sink isn't running. On drops a connected phone. */
 static bool pair_set(bool on) {
@@ -734,6 +739,7 @@ static void pair_poll(uint32_t now) {
 		bool ok = pair_set(true);
 		ESP_LOGI(TAG, "- and + held: %s", ok ? "pairing mode on" : "no Bluetooth to pair");
 		if (ok) control_seen_locked("button", "pair");
+		if (hifi_ble_esp_hold) hifi_ble_esp_hold(); /* and the Bluetooth setup link for the window's 90 s */
 	}
 	if (combo.fired && combo.both && !forgot && now - combo.since_ms >= HIFI_COMBO_FORGET_MS) {
 		forgot = true;
@@ -1101,6 +1107,8 @@ static void op_snapshot(hifi_snapshot_t *s) {
 	s->dj_guard_tripped = djg.tripped;
 	s->sub_on = sub_on;
 	s->sub_db = hifi_bsp_sub_db(sub_db);
+	s->sub_can_high = HIFI_HAS_SUB_HIGH;
+	s->sub_high = sub_high;
 	s->channel = channel;
 	s->vbus_i_a = vbus_i_a;
 	s->pvdd_v = pvdd_v;
@@ -1261,6 +1269,26 @@ static float op_set_sub(int on, float db) {
 	codec_dirty = true;
 	return set;
 }
+
+#if HIFI_HAS_SUB_HIGH
+static bool op_sub_high(int on) {
+	LOCK();
+	if (on < 0 || on == sub_high) {
+		bool now = sub_high;
+		UNLOCK();
+		return now;
+	}
+	/* hold the level now playing: a stored one above the old ceiling (the
+	 * default is 0 dB) must not jump up with the switch */
+	sub_db = hifi_bsp_sub_db(sub_db);
+	sub_high = on;
+	hifi_bsp_sub_high(on);
+	UNLOCK();
+	op_set_sub(-1, NAN); /* off: the level comes down to the ceiling, and is saved */
+	config_set_value(NVS_TYPE_STR, "hifi_sub_high", on ? "1" : "0");
+	return on;
+}
+#endif
 
 #if HIFI_HAS_CHANNEL
 static int op_set_channel(hifi_chan_t c) {
@@ -1904,6 +1932,7 @@ static void selftest_loopback(hifi_selftest_t *t, bool amp_on) {
 #endif
 
 static int op_set_wifi(const char *ssid, const char *password) {
+	if (hifi_ble_esp_join) hifi_ble_esp_join(ssid); /* before the connect, so its events count */
 	network_async_connect(ssid, password); /* the network manager saves it once joined */
 	return 0;
 }
@@ -1971,6 +2000,9 @@ const hifi_ops_t hifi_ops = {
 	.info = op_info, .snapshot = op_snapshot, .bt_pair = op_bt_pair, .tone_start = op_tone_start, .tone_stop = op_tone_stop,
 	.amp_enable = op_amp_enable, .amp_reset = op_amp_reset, .set_input = op_set_input,
 	.set_sub = op_set_sub, .set_loudness = op_set_loudness,
+#if HIFI_HAS_SUB_HIGH
+	.sub_high = op_sub_high,
+#endif
 #if HIFI_HAS_CHANNEL
 	.set_channel = op_set_channel,
 #endif
@@ -2174,6 +2206,12 @@ static bool hifi_init(void) {
 	s = config_alloc_get_str("hifi_sub_on", NULL, "1");
 	sub_on = !s || strcmp(s, "0");
 	free(s);
+#if HIFI_HAS_SUB_HIGH
+	s = config_alloc_get_str("hifi_sub_high", NULL, "0");
+	sub_high = s && !strcmp(s, "1");
+	free(s);
+	hifi_bsp_sub_high(sub_high);
+#endif
 #if HIFI_HAS_CHANNEL
 	s = config_alloc_get_str("hifi_channel", NULL, "stereo");
 	if (!s || !hifi_chan_parse(s, &channel)) channel = HIFI_CHAN_STEREO;
@@ -2225,6 +2263,8 @@ static bool hifi_init(void) {
 		hifi_party_volume(hifi_vol_gain(&vol));
 	}
 	hifi_remote_start(&hifi_ops);
+	/* the Bluetooth setup link (the app only: hifi_esp.h's weak hook) */
+	if (!in_recovery && hifi_ble_esp_start) hifi_ble_esp_start();
 	hifi_net_find_start();
 	hifi_bsp_start();
 	ESP_LOGI(TAG, "%s on %s, firmware %s", HIFI_MODEL, HIFI_BOARD, HIFI_FW_VERSION);

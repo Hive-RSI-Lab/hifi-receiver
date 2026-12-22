@@ -274,18 +274,25 @@ esp_err_t hifi_net_upload_handler(httpd_req_t *req) {
  * Every 5 minutes on Wi-Fi the board tells the site its name and LAN address;
  * the site lists it only to a page opened from the same home network (same
  * public address), for an hour. Off with the setting hifi_find = "0"; the
- * address is hifi_find_url. Each post runs in a short task of its own, so no
- * TLS stack sits idle between posts. */
+ * address is hifi_find_url. One task makes every post, its stack in PSRAM: a
+ * 6 KB internal stack per post took a Bluetooth build from about 16 KB free
+ * internal to about 8 KB, every five minutes. */
 #ifndef HIFI_FIND_URL
 #define HIFI_FIND_URL "https://hifi.hivelab.ca/api/announce"
 #endif
 #define FIND_EVERY_MS (5 * 60 * 1000)
-#define FIND_MIN_HEAP (40 * 1024)
+#define FIND_STACK 6144
+/* TLS (mbedTLS), the HTTP buffers and the stack sit in PSRAM; a post takes
+ * only its socket and small blocks from internal RAM. A Bluetooth build idles
+ * near 17 KB free internal, so a 40 KB gate skipped every post. */
+#define FIND_MIN_HEAP (8 * 1024)
 
-static volatile bool find_busy;
+static TaskHandle_t find_task;
 static TimerHandle_t find_timer;
 
-static void find_post(void *arg) {
+/* Runs on a PSRAM stack, so nothing here may write flash. The settings come
+ * from platform_config's copy in RAM, and config_alloc_get_str saves nothing. */
+static void find_post(void) {
 	char ip[16] = "", *body = NULL, *name = NULL;
 	/* settings are read here, not in the timer task: the config lock can wait */
 	char *on = config_alloc_get_str("hifi_find", NULL, "1");
@@ -327,20 +334,31 @@ static void find_post(void *arg) {
 out:
 	free(url);
 	free(name);
-	find_busy = false;
-	vTaskDelete(NULL);
+}
+
+static void find_main(void *arg) {
+	for (;;) {
+		ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+		if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) >= FIND_MIN_HEAP) find_post();
+	}
 }
 
 static void find_tick(TimerHandle_t t) {
 	if (t && !xTimerIsTimerActive(t) && t != find_timer) xTimerDelete(t, 0); /* the one-shot first post */
-	if (find_busy || !hifi_net_ip(NULL, 0)) return;
-	if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < FIND_MIN_HEAP) return;
-	find_busy = true;
-	if (xTaskCreate(find_post, "hifi_find", 6144, NULL, ESP_TASK_PRIO_MIN + 1, NULL) != pdPASS) find_busy = false;
+	if (hifi_net_ip(NULL, 0)) xTaskNotifyGive(find_task);
 }
 
 void hifi_net_find_start(void) {
-	if (find_timer) return;
+	if (find_task) return;
+	/* no fallback to an internal stack: the board does without the listing */
+	StackType_t *stack = heap_caps_malloc(FIND_STACK, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+	StaticTask_t *tcb = heap_caps_malloc(sizeof(StaticTask_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+	if (stack && tcb) find_task = xTaskCreateStatic(find_main, "hifi_find", FIND_STACK, NULL, ESP_TASK_PRIO_MIN + 1, stack, tcb);
+	if (!find_task) {
+		free(stack);
+		free(tcb);
+		return;
+	}
 	/* the first post 30 s after boot (Wi-Fi is usually up by then), then every 5 min */
 	find_timer = xTimerCreate("hifi_find", pdMS_TO_TICKS(FIND_EVERY_MS), pdTRUE, NULL, find_tick);
 	if (!find_timer) return;

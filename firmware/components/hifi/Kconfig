@@ -1,4 +1,11 @@
 menu "hifi-receiver lab"
+	config HIFI_BLE_SETUP
+		bool "Bluetooth (BLE) setup link: the web app sets the board up with no IP"
+		depends on BT_BLE_ENABLED
+		default n
+		help
+			Adds esp/hifi_ble_esp.c, the GATT link hifi.hivelab.ca's BLE.md
+			describes (info, rx, tx). Set by board/lite-ble.
 	config HIFI_LAB
 		bool "Lab build: experiments a signed command starts and stops"
 		default n

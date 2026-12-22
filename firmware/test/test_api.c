@@ -18,6 +18,7 @@ static struct {
 	hifi_input_t input;
 	float sub_db;
 	int sub_on;
+	bool sub_high;
 	hifi_chan_t channel;
 	float eq[HIFI_EQ_BANDS];
 	char name[65];
@@ -48,7 +49,7 @@ static void m_info(hifi_info_t *i) {
 	i->flash_mb = 8;
 	i->psram_mb = 8;
 	snprintf(i->name, sizeof(i->name), "%s", m.name[0] ? m.name : "Living room");
-	i->caps = (hifi_caps_t) {.dj_direct = true, .line = m.core, .eq_min_db = -12, .eq_max_db = 12, .sub_count = 2, .sub_max_db = m.core ? 0 : -9,
+	i->caps = (hifi_caps_t) {.dj_direct = true, .line = m.core, .eq_min_db = -12, .eq_max_db = 12, .sub_count = 2, .sub_max_db = m.core ? 0 : -9, .sub_high_db = -6,
 				 .zones = 1, .pdo_v_max = 20};
 	if (m.loud) {
 		i->caps.boost_max_db = 9;
@@ -82,6 +83,8 @@ static void m_snapshot(hifi_snapshot_t *s) {
 	s->level_dbfs = -23.4f;
 	s->sub_on = m.sub_on != 0;
 	s->sub_db = m.sub_db;
+	s->sub_can_high = !m.core;
+	s->sub_high = m.sub_high;
 	s->channel = m.channel;
 	memcpy(s->eq, m.eq, sizeof(m.eq));
 	s->volume = m.vol.volume;
@@ -128,6 +131,13 @@ static void m_amp_reset(void) { m.amp_reset = true; }
 static int m_set_input(hifi_input_t in) {
 	m.input = in;
 	return 0;
+}
+static bool m_sub_high(int on) {
+	if (on >= 0) {
+		m.sub_high = on;
+		if (!on && m.sub_db > -9) m.sub_db = -9;
+	}
+	return m.sub_high;
 }
 static float m_set_sub(int on, float db) {
 	if (on >= 0) m.sub_on = on;
@@ -178,7 +188,7 @@ static void m_selftest(hifi_selftest_t *t) {
 static const hifi_ops_t ops = {
 	.info = m_info, .snapshot = m_snapshot, .tone_start = m_tone_start, .tone_stop = m_tone_stop,
 	.amp_enable = m_amp_enable, .amp_reset = m_amp_reset, .set_input = m_set_input,
-	.set_sub = m_set_sub, .set_channel = m_set_channel, .set_eq = m_set_eq, .set_name = m_set_name, .reboot = m_reboot,
+	.set_sub = m_set_sub, .sub_high = m_sub_high, .set_channel = m_set_channel, .set_eq = m_set_eq, .set_name = m_set_name, .reboot = m_reboot,
 	.factory_reset = m_factory_reset, .control = m_control, .selftest = m_selftest,
 	.set_volume = m_set_volume, .ir_learn = m_ir_learn, .ir_forget = m_ir_forget, .set_loudness = m_set_loudness};
 
@@ -198,7 +208,7 @@ static void info_and_state(void) {
 		       "\"upstream\":\"squeezelite-esp32 master-v4.3 ee1720c\",\"api\":1,\"name\":\"Living room\","
 		       "\"mac\":\"24:0a:c4:12:34:56\",\"hostname\":\"squeezelite-123456\",\"relay_key_sha256\":null,\"flash_mb\":8,\"psram_mb\":8,"
 		       "\"caps\":{\"line_modes\":[\"dj_direct\"],\"eq_bands\":[31,62,125,250,500,1000,2000,4000,8000,16000],"
-		       "\"eq_min\":-12,\"eq_max\":12,\"sub\":{\"count\":2,\"crossover\":false,\"per_sub\":false,\"max_db\":-9.0},"
+		       "\"eq_min\":-12,\"eq_max\":12,\"sub\":{\"count\":2,\"crossover\":false,\"per_sub\":false,\"max_db\":-9.0,\"high_db\":-6.0},"
 		       "\"zones\":1,\"eth\":false,\"pdo_v_max\":20,\"channel\":true,\"led\":false,\"backlight\":false}}");
 	/* the relay key's hash, never the key (hifi.hivelab.ca claims a board by it) */
 	snprintf(m.relay_hash, sizeof(m.relay_hash), "%064d", 7);
@@ -217,7 +227,7 @@ static void info_and_state(void) {
 		  "\"amp\":{\"enabled\":true,\"fault\":false,\"faults\":0,\"latched\":false,\"temp_c\":null},"
 		  "\"governor\":{\"budget_w\":58.5,\"in_w\":7.9,\"out_w\":4.4,\"gain_db\":0.0,\"limiting\":false,\"limit_events\":0},"
 		  "\"audio\":{\"source\":\"lms\",\"input\":\"stream\",\"tone\":null,\"level_dbfs\":-23.4,\"channel\":\"stereo\","
-		  "\"sub\":{\"on\":false,\"level_db\":0.0},\"eq\":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],"
+		  "\"sub\":{\"on\":false,\"level_db\":0.0,\"high\":false},\"eq\":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],"
 		  "\"volume\":35,\"mute\":false,\"max_volume\":100,\"playing\":null},"
 		  "\"net\":{\"mode\":\"sta\",\"ssid\":\"home\",\"hostname\":\"hifi-lite\",\"ip\":\"192.168.1.40\",\"rssi\":-61},"
 		  "\"sys\":{\"heap_free\":81234,\"heap_min\":60123,\"heap_boot\":17890,\"psram_free\":3912345},"
@@ -303,11 +313,26 @@ static void amp_input_sub_control(void) {
 	CHECK(call("POST", "/api/v1/sub", "{\"level_db\":-8.5}") == 400); /* over caps.sub.max_db */
 	CHECK_HAS(out, "-30 to -9.0 on this model");
 	CHECK(call("POST", "/api/v1/sub", "{\"level_db\":-10.5}") == 200);
-	CHECK_HAS(out, "\"sub\":{\"on\":false,\"level_db\":-10.5}"); /* what the codec could do */
+	CHECK_HAS(out, "\"sub\":{\"on\":false,\"level_db\":-10.5,\"high\":false}"); /* what the codec could do */
 	CHECK(call("POST", "/api/v1/sub", "{\"on\":true}") == 200);
 	CHECK(m.sub_on == 1 && m.sub_db == -10.5f);
 	CHECK(call("POST", "/api/v1/sub", "{\"level_db\":-40}") == 400);
 	CHECK(call("POST", "/api/v1/sub", "{}") == 400);
+
+	/* the higher ceiling: opt in, the level stays put, and off brings it down */
+	CHECK(call("POST", "/api/v1/sub", "{\"level_db\":-6}") == 400);
+	CHECK(call("POST", "/api/v1/sub", "{\"high\":true,\"level_db\":-6}") == 400);
+	CHECK(!m.sub_high);
+	CHECK(call("POST", "/api/v1/sub", "{\"high\":true}") == 200);
+	CHECK_HAS(out, "\"level_db\":-10.5,\"high\":true}");
+	CHECK(call("POST", "/api/v1/sub", "{\"level_db\":-6}") == 200);
+	CHECK(m.sub_db == -6.0f);
+	CHECK(call("POST", "/api/v1/sub", "{\"level_db\":-5.5}") == 400);
+	CHECK_HAS(out, "-30 to -6.0 on this model");
+	CHECK(call("POST", "/api/v1/sub", "{\"high\":false}") == 200);
+	CHECK_HAS(out, "\"level_db\":-9.0,\"high\":false}");
+	CHECK(call("POST", "/api/v1/sub", "{\"level_db\":-6}") == 400);
+	CHECK(call("POST", "/api/v1/sub", "{\"level_db\":-10.5}") == 200); /* as it was */
 
 	/* channel mode: stereo by default, shown in /state, set by the route */
 	CHECK(call("GET", "/api/v1/state", NULL) == 200);
@@ -464,7 +489,7 @@ static void state_parts(void) {
 	m.power_on = true;
 	CHECK(call("GET", "/api/v1/state/audio", NULL) == 200);
 	CHECK_STR(out, "{\"audio\":{\"source\":\"lms\",\"input\":\"dj_direct\",\"tone\":null,\"level_dbfs\":-23.4,\"channel\":\"stereo\","
-		       "\"sub\":{\"on\":true,\"level_db\":-10.5},\"eq\":[1.0,2.0,3.0,4.0,5.0,6.0,7.0,8.0,9.0,-12.0],"
+		       "\"sub\":{\"on\":true,\"level_db\":-10.5,\"high\":false},\"eq\":[1.0,2.0,3.0,4.0,5.0,6.0,7.0,8.0,9.0,-12.0],"
 		       "\"volume\":20,\"mute\":false,\"max_volume\":100,\"playing\":null}}");
 	CHECK(call("GET", "/api/v1/state/sys", NULL) == 200);
 	CHECK_STR(out, "{\"sys\":{\"heap_free\":81234,\"heap_min\":60123,\"heap_boot\":17890,\"psram_free\":3912345}}");
@@ -787,6 +812,7 @@ static int ccall(const char *method, const char *path, const char *body) {
 }
 
 static void core_routes(void) {
+	CHECK(ccall("POST", "/api/v1/sub", "{\"high\":true}") == 400); /* no switch on Plus/Ultra */
 	/* Lite answers none of them */
 	CHECK(call("GET", "/api/v1/wifi/scan", NULL) == 404);
 	CHECK(call("POST", "/api/v1/wifi/forget", "{}") == 404);

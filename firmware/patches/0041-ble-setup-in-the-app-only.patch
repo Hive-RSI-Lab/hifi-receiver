@@ -1,0 +1,19 @@
+hifi-receiver: the Bluetooth setup link (components/hifi/esp/hifi_ble_esp.c,
+hifi.hivelab.ca BLE.md) links into the app only: hifi_esp.h declares
+hifi_ble_esp_start weak and this -u pulls it in when CONFIG_HIFI_BLE_SETUP is
+on (board/lite-ble), as patch 0036 does for the two-buffer download.
+
+diff --git a/components/platform_console/app_squeezelite/CMakeLists.txt b/components/platform_console/app_squeezelite/CMakeLists.txt
+--- a/components/platform_console/app_squeezelite/CMakeLists.txt
++++ b/components/platform_console/app_squeezelite/CMakeLists.txt
+@@ -49,6 +49,10 @@
+ endif()
+ # hifi: and the URL update's two-buffer download, which recovery doesn't need
+ target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--undefined=hifi_dl_pump")
++# hifi: and the Bluetooth setup link (board/lite-ble), recovery has no BLE
++if(CONFIG_HIFI_BLE_SETUP)
++	target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--undefined=hifi_ble_esp_start")
++endif()
+ 
+ idf_build_get_property(project_ver PROJECT_VER)
+ message("******************* ${project_ver}")

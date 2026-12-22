@@ -131,12 +131,18 @@ void hifi_bsp_amp_off_now(void) { gpio_set_level(PIN_AMP_SDZ, 0); }
  * part at Vth(min) 1.0 V leaks on the line's negative peaks once warm (0.1-
  * 0.4 % THD at -6 dB, 50-70 C; 0.014 % at -9 dB: docs/review-4/als.md
  * R4-ALS-1, sims/als/mute_corners.py). Squeezelite's codec init
- * (patches/0001, DAC_CONTROLSET) starts them at 24 too (R4-ALS-2) */
+ * (patches/0001, DAC_CONTROLSET) starts them at 24 too (R4-ALS-2).
+ * The owner can trade that for 3 dB more ("high", off by default): 26, -6 dB,
+ * where only a low-Vth part in a warm box distorts, by the 0.1-0.4 % above */
 #define SUB_CODE_MAX 24
+#define SUB_CODE_HIGH 26
+
+static bool sub_high;
+void hifi_bsp_sub_high(bool on) { sub_high = on; }
 
 static int sub_code(float db) {
-	int code = (int) lrintf(30 + db / 1.5f);
-	return code < 0 ? 0 : code > SUB_CODE_MAX ? SUB_CODE_MAX : code;
+	int code = (int) lrintf(30 + db / 1.5f), max = sub_high ? SUB_CODE_HIGH : SUB_CODE_MAX;
+	return code < 0 ? 0 : code > max ? max : code;
 }
 
 float hifi_bsp_sub_db(float db) { return (sub_code(db) - 30) * 1.5f; }
@@ -194,7 +200,7 @@ void hifi_bsp_info(hifi_info_t *i) {
 	i->caps = (hifi_caps_t) {
 		.dj_direct = true, .eq_min_db = -12, .eq_max_db = 12,
 		.sub_count = 2, .sub_crossover = false, .sub_per_sub = false,
-		.sub_max_db = (SUB_CODE_MAX - 30) * 1.5f,
+		.sub_max_db = (SUB_CODE_MAX - 30) * 1.5f, .sub_high_db = (SUB_CODE_HIGH - 30) * 1.5f,
 		.zones = 1, .eth = false, .pdo_v_max = 20,
 	};
 }

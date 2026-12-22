@@ -53,7 +53,7 @@ What the box is.
  "caps": {"line_modes": ["dj_direct"],
           "eq_bands": [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000],
           "eq_min": -12, "eq_max": 12,
-          "sub": {"count": 2, "crossover": false, "per_sub": false, "max_db": -9.0},
+          "sub": {"count": 2, "crossover": false, "per_sub": false, "max_db": -9.0, "high_db": -6.0},
           "zones": 1, "eth": false, "pdo_v_max": 20,
           "channel": true, "led": false, "backlight": false}}
 ```
@@ -88,7 +88,7 @@ Everything the bench logs, in one read. Poll it at up to 10 Hz.
  "governor": {"budget_w": 58.5, "in_w": 7.9, "out_w": 4.4,
               "gain_db": 0.0, "limiting": false, "limit_events": 0},
  "audio": {"source": "spotify", "input": "stream", "tone": null, "level_dbfs": -23.4,
-           "sub": {"on": true, "level_db": 0.0},
+           "sub": {"on": true, "level_db": -9.0, "high": false},
            "eq": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
            "volume": 35, "mute": false, "max_volume": 100,
            "playing": {"state": "play", "title": "Teardrop", "artist": "Massive Attack",
@@ -235,11 +235,17 @@ subs apply, about 0.1 s behind.
 
 ## `POST /api/v1/sub`
 
-`{"level_db": -6}` sets the sub outputs' level, −30 to +6 dB; `{"on": false}`
-turns them off (either or both). Lite: the ES8388's LOUT2/ROUT2, 1.5 dB steps
-up to +4.5 dB, so the level it reports is the one it could set. Plus/Ultra:
+`{"level_db": -12}` sets the sub outputs' level, −30 dB up to the board's
+maximum; `{"on": false}` turns them off (either or both). Lite: the ES8388's
+LOUT2/ROUT2, 1.5 dB steps up to −9 dB, so the level it reports is the one it
+could set. `{"high": true}`, sent on its own, lets Lite's level go up to
+`info.caps.sub.high_db` (−6 dB); the level itself stays until it is set. Off by
+default, because a mute transistor with a low threshold adds 0.1 to 0.4 %
+distortion there in a warm box (docs/review-4/als.md R4-ALS-1). `{"high": false}`
+puts the −9 dB maximum back and brings a higher level down to it. A 400 on
+boards without `high_db`. Plus/Ultra:
 a digital gain on the sub DAC's stream, −40 to 0 dB in 0.5 dB steps (more
-would clip). A level above the board's `info.caps.sub.max_db` is a 400, not
+would clip). A level above the board's `info.caps.sub.max_db` (`high_db` with `high` on) is a 400, not
 clamped. Kept across restarts. Reply: the full `/state`.
 
 ## `POST /api/v1/channel`
