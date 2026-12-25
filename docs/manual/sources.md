@@ -85,7 +85,9 @@ and `firmware/patches/0001-hifi-receiver-hooks.patch`, and what its worker told 
 | Not in the API yet: absolute volume, mute, max volume, now-playing, IR learn | §8, §12 | source; the manual says these need a firmware update |
 | Test API under `/api/v1/` (info, state, tone, amp, input, sub, eq, name, reboot, reset, control, selftest); console `hifi …` | §14 | source |
 | Licence: upstream at the commit in `firmware/upstream.lock`; ours in `firmware/patches/`, `firmware/components/` | §15 | source |
-| Number of remembered Bluetooth phones; time before the setup network comes back; which stream wins | §6, §7 | TBD |
+| Once a Wi-Fi is saved, the setup network gets a random password, kept as `ap_pwd` and read with `nvs_get ap_pwd str` over USB; it comes back after 10 minutes without Wi-Fi (`HIFI_AP_AFTER_US`), or at once if the join fails at start | §6, §10, §12 | source (`firmware/patches/0010-lan-hardening.patch`, `hifi_gate.c`); to confirm on a board |
+| Joining a new Wi-Fi over USB: `api wifi` | §6 | source (`docs/test-api.md`) |
+| Number of remembered Bluetooth phones; which stream wins | §6, §7 | TBD |
 | Plus and Ultra firmware: buttons, remote key map, LED, screen dimming, bit depth | §8, §11, §13 | TBD: not built yet |
 
 ## From the web app (261028-165625-c782eda91e)
