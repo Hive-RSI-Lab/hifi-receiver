@@ -495,13 +495,13 @@
    "could_stop_board": true
   },
   {
-   "fact": "TCA9555 has internal I/O pull-ups (IIL -100 uA max)",
+   "fact": "TCA9555 had internal I/O pull-ups (IIL -100 uA max); U17 is now a TCA9539 (no pull-ups, 0x74)",
    "board": "core",
    "refs": [
     "U17"
    ],
    "status": "verified",
-   "source": "TI SCPS200E sec 5, 7.5",
+   "source": "TI SCPS200E sec 5, 7.5; SCPS202C",
    "date": "2026-10-28",
    "could_stop_board": true
   },

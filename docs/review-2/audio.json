@@ -806,6 +806,20 @@
    "source": "remote.md 'The board measures its own output'",
    "date": "2026-10-29",
    "could_stop_board": false
+  },
+  {
+   "fact": "The four 1 nF X7R capacitors (C1523) in U11's filter after the DAC add too little distortion to matter",
+   "board": "core",
+   "refs": [
+    "C142",
+    "C143",
+    "C150",
+    "C151"
+   ],
+   "status": "unverified",
+   "source": "Not measured or simulated. X7R's capacitance moves with the signal across it, C0G's far less (TI SLYT796 p. 1-2; its tests are on coupling capacitors, not a filter). Across the 1.3k of R73/R75/R81/R83 the corner is 122 kHz, so they carry 16 % of the resistors' current at 20 kHz and 1 % at 1 kHz. Swap: C76947, 1 nF C0G in the same 0402, JLC Extended (about $3 more an order); C71 and C72 share the BOM line.",
+   "date": "2026-12-24",
+   "could_stop_board": false
   }
  ],
  "tools_wanted": [
