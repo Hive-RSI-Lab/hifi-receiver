@@ -261,6 +261,12 @@ $H fab_export --pcb kicad/ultra-front.kicad_pcb --out-dir fab
 $H bom_cpl --pcb kicad/ultra-front.kicad_pcb --out-dir fab --parts parts/parts.json --build-qty 10
 ```
 
+- **The drawing of the schematic** comes from `kicad/gen/drawing.py`, a plan for
+  hwde's `schem_draw`. `root.py` writes the circuit in its old plain layout, so
+  after running it, draw the sheet again:
+  `$HWDE_PY $HWDE_SKILL/scripts/schem_draw.py --sch kicad/ultra-front.kicad_sch --plan kicad/gen/drawing.py`.
+  It only moves things on the page and refuses to write if the netlist changes.
+
 - **ESD clamps D2/D3**, added to the routed board: `$H board_update --pcb kicad/ultra-front.kicad_pcb --netlist kicad/ultra-front.net --placements kicad/esd-placements.json --state state.json`, then `kicad/gen/esd_eco.py kicad/ultra-front.kicad_pcb` with KiCad's python.
 
 - **Placement:** `anneal/placement.ops.json` (`place_edit`).
