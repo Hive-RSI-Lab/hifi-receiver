@@ -229,6 +229,12 @@ From this directory (`boards/core`), with `H="sh $HIVE_MODULES/hive-hwde/bin/hwd
 1. **Schematic:**
    `eval "$($H env)"; PYTHONPATH=$HWDE_SKILL/scripts:$HWDE_SKILL/scripts/lib $HWDE_PY kicad/gen/build.py`.
    The design is data in `kicad/gen/blocks*.py`.
+   How each sheet is laid out is in `kicad/gen/drawing/`, one plan per sheet:
+   its boxes, titles, notes and where every part sits. To move something, edit
+   the plan and redraw with hwde's `schem_draw.py`. After `build.py`, check
+   that the sheets still have their titled boxes: an hwde without
+   `schem_draw.py` writes the plain layout over them.
+   All ten sheets to read: `reports/schematic.pdf`.
 2. **ERC:** `$H gate --gate erc kicad/core.kicad_sch --workspace $PWD`
 3. **Board setup and placement:** `sh kicad/gen/rebuild_board.sh`. This
    runs board_init, rules_gen, the hand anchors in `kicad/gen/anchors.py`,
