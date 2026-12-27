@@ -223,9 +223,10 @@ after the output filter):
   gain, clipping, frequency response and noise all read directly; THD reads
   the leg's own distortion, which is where a class-D stage's comes from. A
   true differential reading would need an op-amp or a second capture pass.
-- **Divider:** 1/11 on Lite (20 V PVDD: a leg swings ±10 V, so ±0.91 V at the
-  ADC) and 1/16 on core (28 V: ±0.88 V). The 470 pF with the divider's 9 kΩ
-  is a 37 kHz low-pass; the output's LC filter has already taken out the
+- **Divider:** 1/16 on Lite (20 V PVDD: a leg swings ±10 V, so ±0.63 V at the
+  ADC) and 1/38 on core (28 V: ±0.37 V), counting the converter's own input
+  resistance (20 kΩ and 8 kΩ) in parallel with the 10 kΩ. The 470 pF makes a
+  low-pass at about 54 kHz on Lite and 85 kHz on core; the output's LC filter has already taken out the
   switching carrier, and the codec's own decimation filter takes the rest.
 - **Line in stays usable:** the ES8388 selects LIN1/RIN1 (the RCA input) or
   LIN2/RIN2 (the taps) for its ADC; the analog DJ-direct path doesn't go

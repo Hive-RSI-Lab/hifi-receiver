@@ -69,8 +69,8 @@ def draw(p):
 
     s = p.section("taps", "6  Speaker measurement", "Feeds speaker pair A back, so the board can check itself.")
     taps(s)
-    s.note("10k / (150k + 10k) = 1/16 of the speaker voltage.\nR132 and R149 centre the signal: 3.3 V x 100k / (100k + 100k) = 1.65 V.", "Level", side="right")
-    s.note("150k and 10k in parallel are 9.4k. With 470 pF they cut above 36 kHz,\nto remove what is left of the amplifier's switching.", "Filter", side="right")
+    s.note("The 10k has two 100k and the converter's 8k in parallel: 4.1k.\n4.1k / (150k + 4.1k) = 1/38 of the speaker voltage.\nR132 and R149 centre the signal: 3.3 V x 100k / (100k + 100k) = 1.65 V.", "Level", side="right")
+    s.note("150k and 4.1k in parallel are 4k. With 470 pF they cut above 85 kHz,\nto remove what is left of the amplifier's switching.", "Filter", side="right")
 
     s = p.section("adc", "7  Recording converter", "Turns the chosen signal into digital audio for the ESP32.")
     u = s.ic("U13", (0, 0), left="9 - - 10 - - - - - - - 16 - - 15", right="3 6 7 - 19 18 - 11 - - - - 14 - - - - 20 8 17 2", top="12 - - - 1 5", bottom="4 13 21", w=13)
