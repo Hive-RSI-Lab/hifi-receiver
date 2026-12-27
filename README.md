@@ -1,5 +1,7 @@
 # hifi-receiver-2
 
+Designed by AI agents running on [the Hive](https://github.com/ihsan-sa/hive), open-source software that runs a team of AI agents on your own computer.
+
 The WiiM-Ultra-like hi-fi streaming receiver/amp product in tiers (barebones, medium, full), designed with hwde on H0: boards, firmware, app, enclosure, manuals.
 
 - [docs/product.md](docs/product.md): the three tiers (Lite, Plus, Ultra), every decision and why, power, cost and build order.
