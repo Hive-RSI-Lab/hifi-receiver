@@ -238,7 +238,7 @@ def audio(p):
         k = s.put(c, n.right(4), "right")
         s.wire(n, k.start)
         s.label(k.end, "right")
-    s.note("10k / (100k + 10k) = 1/11 of the speaker voltage.", "Level")
+    s.note("The codec's own 20k is in parallel with the 10k: 6.7k.\n6.7k / (100k + 6.7k) = 1/16 of the speaker voltage.", "Level")
     s.note("C81 and C83 remove what is left of the amplifier's switching.")
 
     s = p.section("subout", "16  Subwoofer output", "Line level for a powered subwoofer.")
@@ -253,7 +253,7 @@ def audio(p):
         s.put(d, t.end.right(12), "down")
         s.name(t.end.right(0.5))
     s.note("C47 and C48 block the codec's 1.65 V. R37 and R39 keep the outputs at 0 V.\n"
-           "R36 and R38 let the mute transistors win. Into a 10k input they cost 0.8 dB.\nD5 and D6 catch static.")
+           "R36 and R38 let the mute transistors win. Into a 10k input they cost 1.0 dB.\nD5 and D6 catch static.")
 
     s = p.section("mute", "17  Subwoofer mute", "Stops the loud thump a subwoofer would make when the cable is pulled.")
     q = s.put("Q11", (0, -7), "right", pin="C", text="above")
