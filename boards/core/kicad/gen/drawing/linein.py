@@ -47,7 +47,7 @@ def draw(p):
         e = s.put(d, t, "down").end
         s.label(s.wire(e, e.down(1)), "right")
         s.label(s.wire(t, t.right(5)), "right")
-    s.ic("D8", (41, 3), left="1 - 2", bottom="3", w=9)
+    s.pair("D8", (41, 3), ends="1 2", joined="3", kind="tvs")
     s.note("4.7k / (4.7k + 4.7k) = 1/2. A 2 V rms source becomes 1 V rms.\n"
            "C100 and C110 block DC. R102 and R112 centre the signal on VREF.\nD8 catches static at the socket.", "Level")
 

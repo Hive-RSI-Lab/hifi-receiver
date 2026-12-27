@@ -15,7 +15,7 @@ def draw(p):
     s.put("D1", d, "down")
     s.label(s.wire(d, d.right(4)), "right")
     for n, ref, a, b, x in (("A5", "D6", "1", "2", 18), ("B5", "D9", "2", "1", 9)):
-        t = s.ic(ref, j[n].right(x), left=f"{a} - {b}", bottom="3", w=5, pin=a)
+        t = s.pair(ref, j[n].right(x), ends=f"{a} {b}", joined="3", kind="tvs")
         s.wire(j[n], t[a])
         s.name(j[n].right(2))
     for a, b in (("A6", "B6"), ("A7", "B7")):
@@ -61,7 +61,7 @@ def draw(p):
     s.note("10 mohm x 25 (the gain of U3) = 0.25 V per ampere, so 5 A reads 1.25 V.", "Scale")
 
     s = p.section("over", "5  Overvoltage cut-off", "Turns the speaker supply off if the input goes too high.")
-    z = s.ic("D2", (-2, 0), top="1", bottom="2", w=4, h=2)
+    z = s.put("D2", (-2, 0), "down", kind="zener", anode="2", pin="1")
     s.power(z["1"])
     r = s.put("R8", z["2"].down(1), "down")
     s.wire(z["2"], r.start)
