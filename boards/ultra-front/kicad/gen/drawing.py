@@ -83,8 +83,8 @@ def draw(p):
     for i in range(3):
         r, w = s.chain((10 * i, 0), [f"R{4 + i}", f"SW{1 + i}"], gap=2)
         s.label(w.start, "right")
-    d = s.ic("D2", (29, 1), left="2 1", bottom="3", w=5)
-    d = s.ic("D3", (39, 1), left="1 2", bottom="3", w=5)
+    s.pair("D2", (29, 1), ends="2 1", joined="3", kind="tvs")
+    s.pair("D3", (39, 1), ends="1 2", joined="3", kind="tvs")
     s.note("D2 and D3 catch static from a finger\non the three buttons and the knob switch.")
 
     s = p.section("ir", "4  Remote control sensor", "Receives the infrared remote and passes the code to the core.")
