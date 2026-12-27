@@ -99,7 +99,7 @@ def draw(p):
         s.wire(k.end, j[n])
         s.put(c, k.end.right(4), "down")
         s.name(k.end.right(7))
-    s.ic("D7", (44, 2), left="1 - 2", bottom="3", w=9)
+    s.pair("D7", (44, 2), ends="1 2", joined="3", kind="tvs")
     s.note("U12 gives up to 2.1 V rms. R92 and C71 keep radio noise out: 470 ohm x 1 nF cuts above 339 kHz.\n"
            "D7 catches static at the socket.", "Level and filter")
 
