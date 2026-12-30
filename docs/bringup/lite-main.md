@@ -1,7 +1,8 @@
 # Bring-up plan: Lite (lite-main)
 
 This plan takes a freshly assembled lite-main board from the bag to a
-measured, working receiver. **No lite-main has been built or powered yet.**
+measured, working receiver. **Five lite-mains were built and run since 2026-11-16. They passed
+their self-test, but we found no record of the measurements in this plan.**
 Every expected value below comes from the design files (`boards/lite-main/kicad/*.kicad_sch`,
 `lite-main.net`), the datasheet values recorded in
 [known-unknowns.md](../known-unknowns.md), and the firmware
