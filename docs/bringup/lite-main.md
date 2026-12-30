@@ -70,14 +70,14 @@ pin 2) make the easiest GND clip.
 | VBUS_SENSE (GPIO34) | C17 | VBUS / 11 |
 | PVDD_SENSE (GPIO39) | C18 | PVDD / 11 |
 | /PD_PG (GPIO4) | R4 pin 1 or U1 pin 10 | 3.3 V no contract, ≈ 0 V good contract |
-| /PSW_G (Q1 gate) | Q1 pin 4 | = VBUS off; VBUS − 6.25 V on (20 V in) |
-| /AMP_GVDD | C50 | GVDD (≈ 5 V, see 6.1) |
-| /AMP_GAIN | R50 pin 1 | GVDD × 20/120 |
+| /power/PSW_G (Q1 gate) | Q1 pin 4 | = VBUS off; VBUS − 6.25 V on (20 V in) |
+| /sound/AMP_GVDD | C50 | GVDD (≈ 5 V, see 6.1) |
+| /sound/AMP_GAIN | R50 pin 1 | GVDD × 20/120 |
 | AMP_SDZ | C26 pin 1 | 0 V off, ≈ 3.3 V on |
 | AMP_FAULTZ (GPIO23) | R53 pin 2 / U8 pin 3 | 3.3 V (no fault) |
 | ES8388 VMID / VREF | C35, C39 | ≈ AVDD/2 ≈ 1.65 V **(estimate)** |
 | MUTE_RES | C90 pin 1 | ≈ 4.5 V **(estimate)** |
-| /MUTE_DET (Q12 base) | Q12 pin 1 | +5V × 22/142 ≈ 0.80 V, clamped to a Vbe |
+| /subwoofer/MUTE_DET (Q12 base) | Q12 pin 1 | +5V × 22/142 ≈ 0.80 V, clamped to a Vbe |
 | SUB_MUTE | Q12 pin 3 | ≈ 0.1 V while +5V is up |
 
 Pin numbers come from the netlist. Check the pin-1 mark on the part before
@@ -282,7 +282,7 @@ terminals open for this step.
 - **PG is low but PVDD stays at 0:**
   - GPIO18: scope R7's ESP32 side. It must be high after the contract.
   - Check Q4 (base about 0.7 V, collector pulled low).
-  - Check R6 (220k to /PSW_PULL).
+  - Check R6 (220k to /power/PSW_PULL).
 - **The charger drops out on enable:** inrush or cSnkBulk. Scope VBUS at
   the moment PVDD rises. Try another charger (9.4).
 - **`pvdd_sensed` fails while C58+ reads right:** check R17/R18 and C18,

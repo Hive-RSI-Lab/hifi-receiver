@@ -5,10 +5,10 @@ import sys
 
 import pcbnew
 
-STUBS = [((62.8, 91.15), (63.225, 90.4), "/MUTE_S"), ((62.94, 89.02), (62.765, 89.745), "/SUB_L"),
+STUBS = [((62.8, 91.15), (63.225, 90.4), "/subwoofer/MUTE_S"), ((62.94, 89.02), (62.765, 89.745), "/subwoofer/SUB_L"),
          ((84.5, 94.0), (84.3, 93.2), "+5V"), ((86.3, 100.85), (86.6, 100.3), "+5V"),
-         ((85.9, 98.95), (86.3, 100.85), "+5V"), ((50.2, 93.4), (50.4, 93.973), "/TAP_L_C"),
-         ((50.475, 92.8), (50.2, 93.4), "/TAP_L_C"), ((105.446, 109.085), (105.196, 107.785), "GND"),
+         ((85.9, 98.95), (86.3, 100.85), "+5V"), ((50.2, 93.4), (50.4, 93.973), "/sound/TAP_L_C"),
+         ((50.475, 92.8), (50.2, 93.4), "/sound/TAP_L_C"), ((105.446, 109.085), (105.196, 107.785), "GND"),
          ((83.72, 69.3), (84.75, 69.55), "VBUS")]
 MM = pcbnew.ToMM
 b = pcbnew.LoadBoard(sys.argv[1])
@@ -22,7 +22,7 @@ for t in b.GetTracks():
     for a, c, net in STUBS:
         if t.GetNetname() == net and {s, e} == {a, c}:
             found.append((t, a, c, t.GetWidth(), t.GetLayer(), t.GetNet()))
-assert len(found) == 11, len(found)  # /MUTE_S and /SUB_L have a stub on each layer
+assert len(found) == 11, len(found)  # /subwoofer/MUTE_S and /subwoofer/SUB_L have a stub on each layer
 for f in found:
     b.Remove(f[0])
 for _, a, c, w, layer, net in found:

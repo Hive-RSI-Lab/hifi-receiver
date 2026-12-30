@@ -4,7 +4,7 @@
   "phase": "P4",
   "tool": "erc",
   "input": "kicad/lite-main.kicad_sch",
-  "input_digest": "sexpr_no_uuid:3f7dc1a2332b1f9ab5201d8875d79d4a110ecb583f1ea8b07ed5d49bba443a34",
+  "input_digest": "sexpr_no_uuid:7d429f3f7258ad30ec06612a4b049b3372a4ffcb1eac22e748f8a44fa6c73433",
   "status": "pass",
   "criteria": {
     "fail_severities": [
@@ -21,21 +21,29 @@
   "failing_count": 0,
   "failing": [],
   "warnings_count": 0,
-  "warnings": [],
+  "warnings": [
+    "pin_types_sparse: 121 of the 147 pins on the 9 ICs are typed passive, so ERC compared only the other 26: run lib_pin_types with the parts' datasheet extracts (parts/<lcsc>.json), or review those pins in the netlist"
+  ],
+  "input_hashes": {
+    "sch": "sexpr_no_uuid:7d429f3f7258ad30ec06612a4b049b3372a4ffcb1eac22e748f8a44fa6c73433",
+    "pro": "json_canonical:a44d6f2121b64b30556a1f8f38aac0463680937e2a434085f73187ec5845f129"
+  },
   "pin_types": {
-    "symbols": 16,
-    "pins": 192,
-    "passive": 166,
+    "symbols": 17,
+    "pins": 195,
+    "passive": 169,
     "typed": 26,
     "untyped": [
-      "aiee:2N7002",
-      "aiee:AO4485_C5125949",
-      "aiee:MMBT3904-C20526",
-      "aiee:TS-1187A-B-A-B",
-      "aiee:TYPE-C-31-M-12",
-      "aiee:X6511WVS-08H-C60D48R2",
-      "aiee:XDJK-0271-1650"
-    ]
+      "drawn:2N7002",
+      "drawn:AO4485_C5125949",
+      "drawn:MMBT3904-C20526",
+      "drawn:TS-1187A-B-A-B",
+      "drawn:TYPE-C-31-M-12",
+      "drawn:X6511WVS-08H-C60D48R2",
+      "drawn:XDJK-0271-1650",
+      "drawn:XDJK-0271-1650_2"
+    ],
+    "warning": "pin_types_sparse: 121 of the 147 pins on the 9 ICs are typed passive, so ERC compared only the other 26: run lib_pin_types with the parts' datasheet extracts (parts/<lcsc>.json), or review those pins in the netlist"
   },
   "record_result": {
     "ok": true,
@@ -43,10 +51,10 @@
     "workspace": ".",
     "gate": "erc",
     "status": "pass",
-    "attempts": 21,
+    "attempts": 23,
     "inputs": {
-      "sch": "sexpr_no_uuid:3f7dc1a2332b1f9ab5201d8875d79d4a110ecb583f1ea8b07ed5d49bba443a34",
-      "pro": "json_canonical:ff08cc077fc24d5f2b2f4ae5a8f14f7981155f980253b2709b2fcadab92544d0"
+      "sch": "sexpr_no_uuid:7d429f3f7258ad30ec06612a4b049b3372a4ffcb1eac22e748f8a44fa6c73433",
+      "pro": "json_canonical:a44d6f2121b64b30556a1f8f38aac0463680937e2a434085f73187ec5845f129"
     }
   }
 }

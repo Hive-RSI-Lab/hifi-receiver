@@ -264,6 +264,10 @@
       "footprint_link_issues": "ignore",
       "lib_symbol_issues": "ignore",
       "lib_symbol_mismatch": "ignore"
+    },
+    "erc_exclusions": [],
+    "meta": {
+      "version": 0
     }
   },
   "libraries": {
@@ -419,19 +423,19 @@
       },
       {
         "netclass": "Pwr_0p3083mm",
-        "pattern": "/OUT_R_P"
+        "pattern": "/sound/OUT_R_P"
       },
       {
         "netclass": "Pwr_0p3083mm",
-        "pattern": "/OUT_R_N"
+        "pattern": "/sound/OUT_R_N"
       },
       {
         "netclass": "Pwr_0p3083mm",
-        "pattern": "/OUT_L_P"
+        "pattern": "/sound/OUT_L_P"
       },
       {
         "netclass": "Pwr_0p3083mm",
-        "pattern": "/OUT_L_N"
+        "pattern": "/sound/OUT_L_N"
       },
       {
         "netclass": "Pwr_0p4mm",
@@ -439,27 +443,27 @@
       },
       {
         "netclass": "Pwr_0p4mm",
-        "pattern": "/BUCK5_SW"
+        "pattern": "/power/BUCK5_SW"
       },
       {
         "netclass": "Pwr_0p5mm",
-        "pattern": "/BUCK3_LX"
+        "pattern": "/power/BUCK3_LX"
       },
       {
         "netclass": "Pwr_1p2109mm",
-        "pattern": "/SPK_L_P"
+        "pattern": "/sound/SPK_L_P"
       },
       {
         "netclass": "Pwr_1p2109mm",
-        "pattern": "/SPK_L_N"
+        "pattern": "/sound/SPK_L_N"
       },
       {
         "netclass": "Pwr_1p2109mm",
-        "pattern": "/SPK_R_P"
+        "pattern": "/sound/SPK_R_P"
       },
       {
         "netclass": "Pwr_1p2109mm",
-        "pattern": "/SPK_R_N"
+        "pattern": "/sound/SPK_R_N"
       }
     ]
   },

@@ -55,61 +55,61 @@
    "dt_c": 10
   },
   {
-   "net": "/OUT_R_P",
+   "net": "/sound/OUT_R_P",
    "current_a": 1.0,
    "dt_c": 30,
    "pdn": false
   },
   {
-   "net": "/OUT_R_N",
+   "net": "/sound/OUT_R_N",
    "current_a": 1.0,
    "dt_c": 30,
    "pdn": false
   },
   {
-   "net": "/OUT_L_P",
+   "net": "/sound/OUT_L_P",
    "current_a": 1.0,
    "dt_c": 30,
    "pdn": false
   },
   {
-   "net": "/OUT_L_N",
+   "net": "/sound/OUT_L_N",
    "current_a": 1.0,
    "dt_c": 30,
    "pdn": false
   },
   {
-   "net": "/SPK_L_P",
+   "net": "/sound/SPK_L_P",
    "current_a": 3.5,
    "dt_c": 30,
    "pdn": false
   },
   {
-   "net": "/SPK_L_N",
+   "net": "/sound/SPK_L_N",
    "current_a": 3.5,
    "dt_c": 30,
    "pdn": false
   },
   {
-   "net": "/SPK_R_P",
+   "net": "/sound/SPK_R_P",
    "current_a": 3.5,
    "dt_c": 30,
    "pdn": false
   },
   {
-   "net": "/SPK_R_N",
+   "net": "/sound/SPK_R_N",
    "current_a": 3.5,
    "dt_c": 30,
    "pdn": false
   },
   {
-   "net": "/BUCK5_SW",
+   "net": "/power/BUCK5_SW",
    "current_a": 0.8,
    "dt_c": 10,
    "pdn": false
   },
   {
-   "net": "/BUCK3_LX",
+   "net": "/power/BUCK3_LX",
    "current_a": 1.0,
    "dt_c": 10,
    "pdn": false
@@ -395,12 +395,12 @@
  "esd": {
   "level_kv": 8,
   "exempt_nets": [
-   "/SPK_L_P",
-   "/SPK_L_N",
-   "/SPK_R_P",
-   "/SPK_R_N",
-   "/CC1",
-   "/CC2"
+   "/sound/SPK_L_P",
+   "/sound/SPK_L_N",
+   "/sound/SPK_R_P",
+   "/sound/SPK_R_N",
+   "/power/CC1",
+   "/power/CC2"
   ],
   "exempt_notes": {
    "speaker outputs (J4-J7)": "each banana post's leg ends on its LC filter's 1 uF X7R cap to GND (C68-C71, 1206), about 16 mm of 1.2 mm track from the post, with the 10 uH inductor (L1-L4) between that cap and the TPA3118 pin. An IEC 61000-4-2 8 kV contact strike carries 150 pF x 8 kV = 1.2 uC: about 1.2 V on 1 uF. The track's inductance drops the ns edge across itself, between the post and the cap, where nothing else connects; the self-measurement taps (R66/R68, 100k into 470 pF) hang off the far side of the cap. The inductor blocks the edge from the amp. A TVS would add nothing; the same judgement as core's posts (docs/boards/core-esd.md, docs/boards/lite-esd.md).",
