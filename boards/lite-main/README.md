@@ -9,8 +9,9 @@ drives two subwoofers from RCA sub outs. A web app on your phone, three buttons
 or any IR remote control it.
 
 It was designed with the hive-hwde module (KiCad 10), from schematic to JLC fab
-package, on 2026-10-28. **Nothing has been ordered.** Ordering and paying are
-the person's. The workspace is named after the board, `boards/lite-main/` (the
+package, on 2026-10-28. **Ten boards were ordered from JLCPCB on 2026-11-05,
+five of them assembled.** They arrived on 2026-11-16, and all five run and passed their
+self-test. Ordering and paying are the person's. The workspace is named after the board, `boards/lite-main/` (the
 brief said `boards/lite/`): that is the path `tools/hwcheck.py` scores, from
 product.md's Boards row.
 
@@ -194,6 +195,9 @@ The pre-order round of 2026-11-01 (hwde 0600487: vias off pads, I2S respaced, VB
 | JLC DFM on the exported Gerbers (`dfm`) | pass, 0 errors. 3 warnings: thin silk strokes inside stock/EasyEDA footprints, and J2/J3's LCSC model pad centre 0.79 mm off. The LCSC model itself has pad 3 0.8 mm off pad 1 in Y, where the real jack and our footprint have them level. Since 2026-11-04 the CPL places J2/J3 at the footprint origin (hwde 7f65e45; `cpl_verify` 0.0 mm). They are through-hole, so their holes locate them; check them in JLC's preview. Every CPL rotation was checked against the LCSC model. |
 
 All gates last passed on hive-hwde c23e27e (2026-10-29), after the review-2 ECO.
+Today's checks are stricter and find 35 errors on the same copper. What they are, and
+why the built boards stay as they are, is in
+[`docs/boards/lite-main.md`](../../docs/boards/lite-main.md#what-todays-checks-find).
 
 **The one waiver: TPA3118 thermal**
 ([`reports/verify-waivers.json`](reports/verify-waivers.json)):
