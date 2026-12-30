@@ -28,11 +28,11 @@ DELETE = [(51.1, 99.863), (71.1676, 87.98), (86.55, 99.6), (83.0, 92.95)]
 # B.Cu GND island: three stitch vias tie that island to the main F.Cu pour instead.
 STITCH = [(73.0, 95.5), (72.3, 103.2), (68.4, 109.8)]
 MOVE = [  # (x, y, F stub width): stubs follow the net's load
-    (66.38, 93.0, 0.2),       # Q12.1 /MUTE_DET
-    (64.9, 88.05, 0.2),       # Q13.2 /MUTE_S
-    (62.94, 89.02, 0.2),      # Q13.3 /SUB_L
-    (62.8, 91.15, 0.2),       # Q14.2 /MUTE_S
-    (86.3412, 79.148, 0.2),   # C19.2 /PSW_G
+    (66.38, 93.0, 0.2),       # Q12.1 /subwoofer/MUTE_DET
+    (64.9, 88.05, 0.2),       # Q13.2 /subwoofer/MUTE_S
+    (62.94, 89.02, 0.2),      # Q13.3 /subwoofer/SUB_L
+    (62.8, 91.15, 0.2),       # Q14.2 /subwoofer/MUTE_S
+    (86.3412, 79.148, 0.2),   # C19.2 /power/PSW_G
     (105.446, 109.085, 0.25), # U8.14 GND
     (82.505, 72.223, 0.6),    # D1.2 GND
     (87.065, 111.323, 0.6), (87.065, 112.523, 0.6), (87.065, 113.723, 0.6),     # C58.2 GND
@@ -189,25 +189,25 @@ for pos in DELETE:
     vias.remove(rec)
     print("deleted", pos, net)
 
-# U7.21 /TAP_R_C has no free spot of its own: the corner of the QFN holds it
-# between /TAP_L_C's via and track. Move /TAP_L_C's via out to (50.2, 93.4) and
-# its F.Cu in along pin 20's row, which opens (51.0, 93.393) for /TAP_R_C.
-for t in [t for t in tracks if t[3] == "/TAP_L_C" and (t[0][1] > 92.9 and t[1][1] > 92.9 or t[1] == (50.475, 93.4))]:
+# U7.21 /sound/TAP_R_C has no free spot of its own: the corner of the QFN holds it
+# between /sound/TAP_L_C's via and track. Move /sound/TAP_L_C's via out to (50.2, 93.4) and
+# its F.Cu in along pin 20's row, which opens (51.0, 93.393) for /sound/TAP_R_C.
+for t in [t for t in tracks if t[3] == "/sound/TAP_L_C" and (t[0][1] > 92.9 and t[1][1] > 92.9 or t[1] == (50.475, 93.4))]:
     removals.append(t[5])
     tracks.remove(t)
 rec = at((50.475, 93.4))
 removals.append(rec[2])
 vias.remove(rec)
-add_via((50.2, 93.4), "/TAP_L_C")
-add_track((50.475, 92.8), (50.2, 93.4), 0.2, pcbnew.B_Cu, "/TAP_L_C")
-add_track((50.2, 93.4), (50.4, 93.973), 0.2, pcbnew.F_Cu, "/TAP_L_C")
-add_track((50.4, 93.973), (50.935, 93.973), 0.2, pcbnew.F_Cu, "/TAP_L_C")
+add_via((50.2, 93.4), "/sound/TAP_L_C")
+add_track((50.475, 92.8), (50.2, 93.4), 0.2, pcbnew.B_Cu, "/sound/TAP_L_C")
+add_track((50.2, 93.4), (50.4, 93.973), 0.2, pcbnew.F_Cu, "/sound/TAP_L_C")
+add_track((50.4, 93.973), (50.935, 93.973), 0.2, pcbnew.F_Cu, "/sound/TAP_L_C")
 rec = at((51.315, 93.393))
 removals.append(rec[2])
 vias.remove(rec)
-add_via((51.0, 93.393), "/TAP_R_C")
-add_track((51.315, 93.393), (51.0, 93.393), 0.2, pcbnew.F_Cu, "/TAP_R_C")
-add_track((51.315, 93.393), (51.0, 93.393), 0.2, pcbnew.B_Cu, "/TAP_R_C")
+add_via((51.0, 93.393), "/sound/TAP_R_C")
+add_track((51.315, 93.393), (51.0, 93.393), 0.2, pcbnew.F_Cu, "/sound/TAP_R_C")
+add_track((51.315, 93.393), (51.0, 93.393), 0.2, pcbnew.B_Cu, "/sound/TAP_R_C")
 
 for c in STITCH:
     add_via(c, "GND")

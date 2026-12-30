@@ -10,7 +10,7 @@ Scripts: `boards/lite-main/kicad/gen/wick_fix.py`.
 
 | Pad | Change |
 |---|---|
-| U7.21 /TAP_R_C | via to (51.0, 93.393). The QFN's corner left no room, so /TAP_L_C's via moved too (to (50.2, 93.4)) and its F.Cu now runs along pin 22's row |
+| U7.21 /sound/TAP_R_C | via to (51.0, 93.393). The QFN's corner left no room, so /sound/TAP_L_C's via moved too (to (50.2, 93.4)) and its F.Cu now runs along pin 22's row |
 | Q12.1, Q13.2, Q13.3, Q14.2, C19.2 | via moved 0.7-0.9 mm, with stubs on both layers |
 | U8.14 GND | via moved under the package, 1.3 mm. This is a 0.34 mm signal-row pin, not an exposed pad, so it was a must-move |
 | D1.2 GND | via moved off the pad, 1.4 mm, 0.6 mm stub |

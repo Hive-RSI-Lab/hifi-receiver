@@ -69,9 +69,9 @@ check compares each one with a 3.6 V default.
 
 | Net | Goes to | Beside | Gap | Coupled (M) |
 |---|---|---|---|---|
-| /CC1 | J1 A5, U1 pin 6 | D- (D8) | 0.30 mm | 8.3 V (0.22 nH) |
-| /CC2 | J1 B5, U1 pin 7 | D- (D8) | 1.30 mm | 4.8 V (0.13 nH) |
-| /PD_CFG1 | U1 pin 9, R1 to GND | D+ / D- | 4.1-4.3 mm | 3.7 / 4.9 V (0.10 / 0.13 nH) |
+| /power/CC1 | J1 A5, U1 pin 6 | D- (D8) | 0.30 mm | 8.3 V (0.22 nH) |
+| /power/CC2 | J1 B5, U1 pin 7 | D- (D8) | 1.30 mm | 4.8 V (0.13 nH) |
+| /power/PD_CFG1 | U1 pin 9, R1 to GND | D+ / D- | 4.1-4.3 mm | 3.7 / 4.9 V (0.10 / 0.13 nH) |
 | /PD_PG | U1 PG, U5 IO4, Q4, R4 | D+ / D- | 6.0-6.2 mm | 12.1 / 20.7 V (0.32 / 0.55 nH) |
 | /PVDD_EN | U5 IO18, R7, R8 | D+ / D- | 6.8-8.4 mm | 4.7 / 11.2 V (0.12 / 0.30 nH) |
 

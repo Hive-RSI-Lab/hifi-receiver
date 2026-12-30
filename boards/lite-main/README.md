@@ -271,10 +271,11 @@ sh build.sh board    # board_init, rules_gen, placement (kicad/gen/place.py), ke
 sh build.sh route    # Freerouting (route_auto), stitch vias, drop vias under the hole-to-hole floor
 ```
 
-The drawing of the schematic comes from `kicad/gen/drawing.py`, a plan for
-hwde's `schem_draw`. `root.py` writes the circuit in its old plain layout, so
-after `sh build.sh sch`, draw the sheet again:
-`$HWDE_PY $HWDE_SKILL/scripts/schem_draw.py --sch kicad/lite-main.kicad_sch --plan kicad/gen/drawing.py`.
+The drawing of the schematic comes from `kicad/gen/drawing/`, plans for hwde's
+`schem_draw`, one file for each page: cover, power, control, sound and subwoofer.
+`root.py` writes the circuit in a plain layout, so after `sh build.sh sch`, draw
+the pages again:
+`$HWDE_PY $HWDE_SKILL/scripts/schem_draw.py --sch kicad/lite-main.kicad_sch --plan kicad/gen/drawing`.
 It only moves things on the page and refuses to write if the netlist changes.
 
 `sh build.sh board` re-creates the board from scratch, so it throws the

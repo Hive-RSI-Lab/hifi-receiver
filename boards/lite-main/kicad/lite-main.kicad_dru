@@ -56,43 +56,43 @@
 )
 (rule "aiee_pwr_width_OUT_R_P"
 	(constraint track_width (min 0.3083mm))
-	(condition "A.NetName == '/OUT_R_P' && A.Type == 'track'")
+	(condition "A.NetName == '/sound/OUT_R_P' && A.Type == 'track'")
 )
 (rule "aiee_pwr_width_OUT_R_N"
 	(constraint track_width (min 0.3083mm))
-	(condition "A.NetName == '/OUT_R_N' && A.Type == 'track'")
+	(condition "A.NetName == '/sound/OUT_R_N' && A.Type == 'track'")
 )
 (rule "aiee_pwr_width_OUT_L_P"
 	(constraint track_width (min 0.3083mm))
-	(condition "A.NetName == '/OUT_L_P' && A.Type == 'track'")
+	(condition "A.NetName == '/sound/OUT_L_P' && A.Type == 'track'")
 )
 (rule "aiee_pwr_width_OUT_L_N"
 	(constraint track_width (min 0.3083mm))
-	(condition "A.NetName == '/OUT_L_N' && A.Type == 'track'")
+	(condition "A.NetName == '/sound/OUT_L_N' && A.Type == 'track'")
 )
 (rule "aiee_pwr_width_SPK_L_P"
 	(constraint track_width (min 1.2109mm))
-	(condition "A.NetName == '/SPK_L_P' && A.Type == 'track'")
+	(condition "A.NetName == '/sound/SPK_L_P' && A.Type == 'track'")
 )
 (rule "aiee_pwr_width_SPK_L_N"
 	(constraint track_width (min 1.2109mm))
-	(condition "A.NetName == '/SPK_L_N' && A.Type == 'track'")
+	(condition "A.NetName == '/sound/SPK_L_N' && A.Type == 'track'")
 )
 (rule "aiee_pwr_width_SPK_R_P"
 	(constraint track_width (min 1.2109mm))
-	(condition "A.NetName == '/SPK_R_P' && A.Type == 'track'")
+	(condition "A.NetName == '/sound/SPK_R_P' && A.Type == 'track'")
 )
 (rule "aiee_pwr_width_SPK_R_N"
 	(constraint track_width (min 1.2109mm))
-	(condition "A.NetName == '/SPK_R_N' && A.Type == 'track'")
+	(condition "A.NetName == '/sound/SPK_R_N' && A.Type == 'track'")
 )
 (rule "aiee_pwr_width_BUCK5_SW"
 	(constraint track_width (min 0.4000mm))
-	(condition "A.NetName == '/BUCK5_SW' && A.Type == 'track'")
+	(condition "A.NetName == '/power/BUCK5_SW' && A.Type == 'track'")
 )
 (rule "aiee_pwr_width_BUCK3_LX"
 	(constraint track_width (min 0.5000mm))
-	(condition "A.NetName == '/BUCK3_LX' && A.Type == 'track'")
+	(condition "A.NetName == '/power/BUCK3_LX' && A.Type == 'track'")
 )
 
 # review-4 R4-BAN-3: the GND pour stood 0.127 mm off the banana sockets'

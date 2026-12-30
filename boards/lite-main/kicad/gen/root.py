@@ -1,8 +1,11 @@
 """lite-main schematic generator (hwde P4).
 
-The schematic SOURCE: run it to (re)write kicad/lite-main.kicad_sch,
-kicad/decoupling.json and parts/bom-lines.json (the ref -> LCSC map that
-parts.json is built from). One flat root sheet; blocks are grouped by position.
+The schematic SOURCE: run it to (re)write kicad/lite-main.kicad_sch and its
+four sheets (power, control, sound, subwoofer .kicad_sch), kicad/decoupling.json
+and parts/bom-lines.json (the ref -> LCSC map that parts.json is built from).
+Each block below names the sheet it goes on; a net on more than one sheet is
+"/NAME" in the netlist, a net on one sheet is "/SHEET/NAME". Then draw it:
+kicad/gen/drawing/ (README).
 Every pin number below comes from the part's datasheet (paths in
 parts/datasheets.md); `expect` checks it against the pulled symbol's pin name.
 
@@ -66,9 +69,20 @@ C = {"4.7uF/50V": ("C29823", "1206"), "10uF/50V": ("C13585", "1206"), "22pF": ("
      "2.2uF/50V": ("C377773", "0805")}
 
 BOM: list[dict] = []          # ref -> LCSC lines for parts.json
-sheet = schlib.Sheet(BOARD, title="lite-main: hifi-receiver-2 Lite", paper="A0",
-                     rev="A", date="2026-10-28", company="hifi-receiver-2",
-                     pwr_base=1)
+INFO = {"rev": "A", "date": "2026-10-28", "company": "hifi-receiver-2"}
+root = schlib.Sheet(BOARD, title="lite-main: hifi-receiver-2 Lite", paper="A3",
+                    pwr_base=1, **INFO)
+SHEETS = {name: schlib.Sheet(name, title=f"lite-main: {title}", paper="A1",
+                             pwr_base=1000 * (i + 1), **INFO)
+          for i, (name, title) in enumerate((
+              ("power", "USB-C power and supplies"),
+              ("control", "processor, USB data and front panel"),
+              ("sound", "line input, codec and amplifier"),
+              ("subwoofer", "subwoofer output and its mute")))}
+RAIL_SYM = {"VBUS": "power:VBUS", "PVDD": "power:VCC", "+5V": "power:+5V",
+            "+3V3": "power:+3V3", "+3V3A": "power:VCC", "IR_VCC": "power:VCC",
+            "GND": "power:GND"}
+NETS: dict[str, dict[str, int]] = {}      # net -> {sheet name: pins on it}
 
 # ------------------------------------------------------------------ layout
 # Components are packed left to right in rows inside each block's region.
@@ -80,7 +94,8 @@ def g(v: float) -> float:
 
 
 class Region:
-    def __init__(self, x, y, w):
+    def __init__(self, sheet, x, y, w):
+        self.sheet = SHEETS[sheet]
         self.x0, self.y0, self.w = x, y, w
         self.x, self.y, self.row_h = x, y, 0.0
 
@@ -105,6 +120,18 @@ def _bbox(lib_id: str):
     return min(xs), max(xs), min(ys), max(ys)
 
 
+def wire(region, ref, pins):
+    """Wire a part's pins; a rail pin gets its (global) power symbol."""
+    region.sheet.wire_pins(ref, pins)
+    for pad, net in pins.items():
+        if net == "NC":
+            continue
+        on = NETS.setdefault(net, {})
+        on[region.sheet.name] = on.get(region.sheet.name, 0) + 1
+        if net in RAIL_SYM:
+            region.sheet.power_symbol_at_pin(ref, pad, RAIL_SYM[net])
+
+
 def ic(region, ref, lcsc, value, pins, expect=None, role="", decoupling=None, fp=None):
     name, lib_fp = LIBMAP[lcsc]
     fp = fp or lib_fp
@@ -113,17 +140,17 @@ def ic(region, ref, lcsc, value, pins, expect=None, role="", decoupling=None, fp
     w, h = (x1 - x0) + 30, (y1 - y0) + 20
     cx, cy = region.slot(w, h)
     at = (g(cx - (x0 + x1) / 2), g(cy + (y0 + y1) / 2))
-    sheet.add_component(lib_id, ref, value, at, footprint=fp, expect=expect,
+    region.sheet.add_component(lib_id, ref, value, at, footprint=fp, expect=expect,
                         fields={"LCSC": lcsc})
-    sheet.wire_pins(ref, pins)
+    wire(region, ref, pins)
     BOM.append({"ref": ref, "lcsc": lcsc, "value": value, "role": role})
 
 
 def r(region, ref, value, a, b, role=""):
     at = region.slot(15.24, 20.32)
-    sheet.add_component("Device:R", ref, value, at, footprint=FP["0603R"],
+    region.sheet.add_component("Device:R", ref, value, at, footprint=FP["0603R"],
                         fields={"LCSC": R[value]})
-    sheet.wire_pins(ref, {"1": a, "2": b})
+    wire(region, ref, {"1": a, "2": b})
     BOM.append({"ref": ref, "lcsc": R[value], "value": value, "role": role})
 
 
@@ -133,9 +160,9 @@ DECOUP: list[dict] = []
 def c(region, ref, value, a, b="GND", role="", ic_ref=None, pin=None, **extra):
     lcsc, pkg = C[value]
     at = region.slot(15.24, 20.32)
-    sheet.add_component("Device:C", ref, value.split("/")[0], at,
+    region.sheet.add_component("Device:C", ref, value.split("/")[0], at,
                         footprint=FP[pkg], fields={"LCSC": lcsc})
-    sheet.wire_pins(ref, {"1": a, "2": b})
+    wire(region, ref, {"1": a, "2": b})
     BOM.append({"ref": ref, "lcsc": lcsc, "value": value, "role": role})
     if ic_ref:
         ent = {"cap": ref, "ic": ic_ref, "pin": str(pin), "rail": a,
@@ -146,26 +173,14 @@ def c(region, ref, value, a, b="GND", role="", ic_ref=None, pin=None, **extra):
         DECOUP.append(ent)
 
 
-def rails(region, names):
-    for n in names:
-        at = region.slot(12.7, 7.62)
-        sym = {"+5V": "power:+5V", "+3V3": "power:+3V3", "GND": "power:GND",
-               "VBUS": "power:VBUS"}.get(n, "power:VCC")
-        sheet.power_flag(n, at=at, sym=sym, flag=True)
-
-
 # ------------------------------------------------------------------ blocks
-# Regions on an A0 sheet (1189 x 841 mm).
-B_PWR = Region(20, 20, 560)
-B_MCU = Region(600, 20, 560)
-B_AUD = Region(20, 330, 560)
-B_AMP = Region(600, 330, 560)
-B_IO = Region(20, 640, 1140)
+B_PWR = Region("power", 60, 20, 700)
+B_MCU = Region("control", 60, 20, 700)
+B_AUD = Region("sound", 60, 20, 740)
+B_AMP = Region("sound", 60, 280, 740)
+B_SUB = Region("subwoofer", 60, 20, 500)
 
 # ---- B1 USB-C, TVS, CH224Q ------------------------------------------------
-# rails: driven by the connector / regulators; power symbols make them global
-rails(B_PWR, ["VBUS", "PVDD", "+5V", "+3V3", "+3V3A", "IR_VCC", "GND"])
-
 # HRO TYPE-C-31-M-12 (C165948), 20 V / 5 A: the USB4105-GF-A-120 had 0 free at
 # JLC on 2026-10-29 (docs/bom-stock.md). Same pad positions as the USB4105
 # (pads within 0.09 mm, pegs within 0.09 mm); Lite asks for 20 V only.
@@ -376,9 +391,9 @@ for side, n in (("L", 0), ("R", 1)):
 # limits a strike on the RCA tip (review-4 R4-PAD-1, R3-SYSTEM-7); into a
 # 10k sub input it costs 0.8 dB
 for side, n in (("L", 0), ("R", 1)):
-    c(B_AUD, f"C{47 + n}", "10uF", f"SUB_{side}_RAW", f"SUB_{side}_AC", role="sub out coupling")
-    r(B_AUD, f"R{36 + 2 * n}", "1k", f"SUB_{side}_AC", f"SUB_{side}", role="sub out build-out")
-    r(B_AUD, f"R{37 + 2 * n}", "47k", f"SUB_{side}", "GND", role="sub out bleeder")
+    c(B_SUB, f"C{47 + n}", "10uF", f"SUB_{side}_RAW", f"SUB_{side}_AC", role="sub out coupling")
+    r(B_SUB, f"R{36 + 2 * n}", "1k", f"SUB_{side}_AC", f"SUB_{side}", role="sub out build-out")
+    r(B_SUB, f"R{37 + 2 * n}", "47k", f"SUB_{side}", "GND", role="sub out bleeder")
 
 # ---- B9 TPA3118D2 (SLOS708G pin table, table 1, figure 34 values) ----------
 # The chip's "right" channel (pins 4/5 in, 26-30 out) drives the LEFT speaker
@@ -430,31 +445,31 @@ for i, (out, spk) in enumerate((("OUT_L_P", "SPK_L_P"), ("OUT_L_N", "SPK_L_N"),
 # ---- B10/B11 connectors and UI ----------------------------------------------
 # stacked dual RCA: pad 2 = sleeve, pad 1 = top jack (white, L), pad 3 = bottom
 # jack (red, R); see parts/datasheets.md
-ic(B_IO, "J2", "C7527522", "RCA line in", {"1": "LINEIN_L", "2": "GND", "3": "LINEIN_R"}, role="line in L/R (FLX4)")
-ic(B_IO, "J3", "C7527522", "RCA sub out", {"1": "SUB_L", "2": "GND", "3": "SUB_R"}, role="sub out L/R")
+ic(B_AMP, "J2", "C7527522", "RCA line in", {"1": "LINEIN_L", "2": "GND", "3": "LINEIN_R"}, role="line in L/R (FLX4)")
+ic(B_SUB, "J3", "C7527522", "RCA sub out", {"1": "SUB_L", "2": "GND", "3": "SUB_R"}, role="sub out L/R")
 # speakers: four 4 mm banana sockets (Amass 24.243, right-angle PCB mount,
 # 24 A, JLC fits them), red + and black - per channel, their bores through
 # the rear wall: the person plugs banana plugs in and wires nothing. Both of
 # each socket's pins are its contact (pin 1 at the back, pin 2 by the nose).
 for ref, lcsc, colour, net in (("J4", "C7437321", "red", "SPK_L_P"), ("J5", "C7437322", "black", "SPK_L_N"),
                                ("J6", "C7437321", "red", "SPK_R_P"), ("J7", "C7437322", "black", "SPK_R_N")):
-    ic(B_IO, ref, lcsc, f"24.243 {colour}", {"1": net, "2": net},
+    ic(B_AMP, ref, lcsc, f"24.243 {colour}", {"1": net, "2": net},
        role=f"speaker banana socket {net[4]}{'+' if net.endswith('P') else '-'}")
 for i, net in enumerate(("BTN_VOLDN", "BTN_VOLUP", "BTN_PLAY")):
     # pads 1/2 and 3/4 are the switch's two internally joined pairs
-    ic(B_IO, f"SW{1 + i}", "C318884", "TS-1187A",
+    ic(B_MCU, f"SW{1 + i}", "C318884", "TS-1187A",
        {"1": net, "2": net, "3": "GND", "4": "GND"}, role="button")
-    r(B_IO, f"R{60 + i}", "10k", "+3V3", net, role="button pull-up")
+    r(B_MCU, f"R{60 + i}", "10k", "+3V3", net, role="button pull-up")
 # IRM-3638T: through-hole, standing at the front edge with its lens facing
 # forward through the enclosure's front wall (the top-looking IRM-H638T sat
 # 31 mm under the lid, outside a remote's cone). Everlight's RC supply filter.
-ic(B_IO, "U9", "C42421366", "IRM-3638T", {"1": "IR_IN", "2": "GND", "3": "IR_VCC"},
+ic(B_MCU, "U9", "C42421366", "IRM-3638T", {"1": "IR_IN", "2": "GND", "3": "IR_VCC"},
    expect={"1": "OUT", "3": "VCC"}, role="IR receiver 38 kHz, front-facing")
-r(B_IO, "R65", "100R", "+3V3", "IR_VCC", role="IR supply filter")
-c(B_IO, "C80", "4.7uF", "IR_VCC", ic_ref="U9", pin=3)
-r(B_IO, "R63", "10k", "+3V3", "IR_IN", role="IR pull-up")
-r(B_IO, "R64", "1k", "LED_DRV", "LED_A", role="LED current 1.3 mA")
-ic(B_IO, "D2", "C2286", "red", {"1": "LED_A", "2": "GND"}, expect={"1": "A", "2": "K"},
+r(B_MCU, "R65", "100R", "+3V3", "IR_VCC", role="IR supply filter")
+c(B_MCU, "C80", "4.7uF", "IR_VCC", ic_ref="U9", pin=3)
+r(B_MCU, "R63", "10k", "+3V3", "IR_IN", role="IR pull-up")
+r(B_MCU, "R64", "1k", "LED_DRV", "LED_A", role="LED current 1.3 mA")
+ic(B_MCU, "D2", "C2286", "red", {"1": "LED_A", "2": "GND"}, expect={"1": "A", "2": "K"},
    role="status LED")
 
 # ---- sub-out power-fail mute (review-3 R3-AUDIO-2) ---------------------------
@@ -468,20 +483,20 @@ ic(B_IO, "D2", "C2286", "red", {"1": "LED_A", "2": "GND"}, expect={"1": "A", "2"
 # for seconds, while C47/C48 discharge through R36/R38. Off, SUB_MUTE sits at
 # Q12's saturation (<0.1 V); the body diodes of Q13/Q15 and Q14 face each other, so the
 # signal's swing (+-1.4 V) passes no body diode.
-ic(B_IO, "Q11", "C20526", "MMBT3904", {"1": "+5V", "3": "+5V", "2": "MUTE_RES"},
+ic(B_SUB, "Q11", "C20526", "MMBT3904", {"1": "+5V", "3": "+5V", "2": "MUTE_RES"},
    expect={"1": "B", "2": "E", "3": "C"}, role="diode (B-C to E): +5V into the mute reservoir")
-c(B_IO, "C90", "22uF/25V", "MUTE_RES", role="mute reservoir: holds SUB_MUTE up for seconds")
-r(B_IO, "R80", "120k", "+5V", "MUTE_DET", role="+5V sense divider top (off below ~4.1 V)")
-r(B_IO, "R81", "22k", "MUTE_DET", "GND", role="+5V sense divider bottom")
-ic(B_IO, "Q12", "C20526", "MMBT3904", {"1": "MUTE_DET", "2": "GND", "3": "SUB_MUTE"},
+c(B_SUB, "C90", "22uF/25V", "MUTE_RES", role="mute reservoir: holds SUB_MUTE up for seconds")
+r(B_SUB, "R80", "120k", "+5V", "MUTE_DET", role="+5V sense divider top (off below ~4.1 V)")
+r(B_SUB, "R81", "22k", "MUTE_DET", "GND", role="+5V sense divider bottom")
+ic(B_SUB, "Q12", "C20526", "MMBT3904", {"1": "MUTE_DET", "2": "GND", "3": "SUB_MUTE"},
    expect={"1": "B", "2": "E", "3": "C"}, role="+5V good: holds SUB_MUTE low")
-r(B_IO, "R82", "47k", "MUTE_RES", "SUB_MUTE", role="mute pull-up from the reservoir")
+r(B_SUB, "R82", "47k", "MUTE_RES", "SUB_MUTE", role="mute pull-up from the reservoir")
 for side, q in (("L", "Q13"), ("R", "Q15")):
-    ic(B_IO, q, "C8545", "2N7002", {"3": f"SUB_{side}", "1": "SUB_MUTE", "2": "MUTE_S"},
+    ic(B_SUB, q, "C8545", "2N7002", {"3": f"SUB_{side}", "1": "SUB_MUTE", "2": "MUTE_S"},
        expect={"1": "G", "2": "S", "3": "D"}, role=f"sub {side} mute, signal side")
 # one ground-side FET serves both: with all three off, no body diode faces
 # into MUTE_S from either SUB line or GND, so the channels stay apart
-ic(B_IO, "Q14", "C8545", "2N7002", {"3": "GND", "1": "SUB_MUTE", "2": "MUTE_S"},
+ic(B_SUB, "Q14", "C8545", "2N7002", {"3": "GND", "1": "SUB_MUTE", "2": "MUTE_S"},
    expect={"1": "G", "2": "S", "3": "D"}, role="sub mute, ground side (both channels)")
 
 # ---- ESD clamps at the connectors a person touches (issue #133) --------------
@@ -493,9 +508,10 @@ ic(B_IO, "Q14", "C8545", "2N7002", {"3": "GND", "1": "SUB_MUTE", "2": "MUTE_S"},
 # 1 uA leakage max beside 15k (line in) and the sub-out's 1k.
 # USB full speed (CH340B) takes 15 pF. CC has no top-side room ahead of the
 # CH224A (2 mm from J1) and is exempt in constraints.json; docs/boards/lite-esd.md.
-for ref, net in (("D3", "LINEIN_L"), ("D4", "LINEIN_R"), ("D5", "SUB_L"),
-                 ("D6", "SUB_R"), ("D7", "USB_DP"), ("D8", "USB_DM")):
-    ic(B_IO, ref, "C110694", "PESDNC2FD5VB", {"1": net, "2": "GND"},
+for region, ref, net in ((B_AMP, "D3", "LINEIN_L"), (B_AMP, "D4", "LINEIN_R"),
+                         (B_SUB, "D5", "SUB_L"), (B_SUB, "D6", "SUB_R"),
+                         (B_PWR, "D7", "USB_DP"), (B_PWR, "D8", "USB_DM")):
+    ic(region, ref, "C110694", "PESDNC2FD5VB", {"1": net, "2": "GND"},
        role=f"{net} ESD clamp")
 
 # ---- Spare-use header (docs/boards/lite-header.md) ----------------------------
@@ -508,18 +524,40 @@ ic(B_MCU, "J8", "C2883765", "ESP32 spare header",
     "5": "GPIO5", "6": "I2C_SDA", "7": "GPIO15", "8": "I2C_SCL"},
    role="spare-use ESP32 header (UART0, GPIO, I2C, 3.3 V)")
 
+
+def final(net: str) -> str:
+    """The net's name in the netlist: a rail is global, a net on more than one
+    sheet is named on the root, any other belongs to its sheet."""
+    if net in RAIL_SYM:
+        return net
+    return f"/{net}" if len(NETS[net]) > 1 else f"/{next(iter(NETS[net]))}/{net}"
+
+
+def assemble() -> schlib.Project:
+    single = sorted(n for n, on in NETS.items() if sum(on.values()) < 2)
+    if single:
+        raise ValueError(f"nets with one pin only: {single}")
+    proj = schlib.Project(root)
+    for i, (name, sh) in enumerate(SHEETS.items()):
+        cross = sorted(n for n, on in NETS.items()
+                       if name in on and len(on) > 1 and n not in RAIL_SYM)
+        for k, net in enumerate(cross):
+            sh.hier_pin(net, at=(12.7, g(25.4 + 5.08 * k)))
+        proj.add_sheet(sh, at=(g(50.8 + i * 91.44), 38.1),
+                       size=(50.8, g(5.08 * (len(cross) + 2))), nets=cross)
+    # the connector and the regulators drive the rails: one PWR_FLAG each
+    for i, (rail, sym) in enumerate(RAIL_SYM.items()):
+        root.power_flag(rail, at=(g(25.4 + i * 50.8), 203.2), sym=sym, flag=True)
+    return proj
+
+
 if __name__ == "__main__":
-    out = sheet.save(WS / "kicad")
-    # decoupling.json carries FINAL netlist names: rails are global power
-    # nets (bare), everything else on the root sheet is "/NAME".
-    POWER = {"VBUS", "PVDD", "+5V", "+3V3", "+3V3A", "IR_VCC", "GND"}
-    for d in DECOUP:
+    out = assemble().save(WS / "kicad")
+    for d in DECOUP:              # decoupling.json carries netlist names
         for k in ("rail", "gnd"):
-            if k in d and d[k] not in POWER:
-                d[k] = "/" + d[k]
+            if k in d:
+                d[k] = final(d[k])
     (WS / "kicad" / "decoupling.json").write_text(
         json.dumps({"associations": DECOUP}, indent=1) + "\n")
     (WS / "parts" / "bom-lines.json").write_text(json.dumps(BOM, indent=1) + "\n")
-    print(json.dumps({"sch": str(out), "parts": len(BOM),
-                      "decoupling": len(DECOUP),
-                      "place_report": sheet.place_report}))
+    print(json.dumps({"sch": str(out), "parts": len(BOM), "decoupling": len(DECOUP)}))
