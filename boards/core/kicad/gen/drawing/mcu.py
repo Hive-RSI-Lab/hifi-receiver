@@ -7,9 +7,9 @@ def draw(p):
     s = p.section("esp", "1  ESP32 module", "Runs Bluetooth, Wi-Fi and Ethernet, and controls everything else.")
     s.ic("U7", (0, 0), left="2 - 3 - 35 34 - 16 13 - 24 26 29 14 4 - 6 7 5",
          right="25 37 30 - 31 36 33 10 11 12 - 9 8 23 - 17 18 19 20 21 22 27 28 32", bottom="1 15 38 39", w=14)
-    b = s.bank((-24, 0), ["C30", "C31"])
+    b = s.bank((-31, 0), ["C30", "C31"])
     s.power(b[0].start)
-    for x, ref in ((-27, "R31"), (-17, "R34"), (-27, "R35")):
+    for x, ref in ((-34, "R31"), (-24, "R34"), (-34, "R35")):
         y = 18 if ref == "R35" else 8
         e = s.put(ref, (x, y), "down").end
         s.label(s.wire(e, e.down(1)), "right")
@@ -42,10 +42,10 @@ def draw(p):
 
     s = p.section("more", "5  More control lines", "U17 adds 16 lines over I2C.")
     u = s.ic("U17", (0, 0), left="24 - 3 - 22 23 1 - 21 2", right="4 5 6 7 8 9 10 11 - 13 14 15 16 17 18 19 20", bottom="12", w=10)
-    c = s.put("C34", u["24"].left(10), "down")
+    c = s.put("C34", u["24"].left(13), "down")
     s.wire(c.start, u["24"])
     s.power(c.start)
-    e = s.put("R36", (-22, 9), "down").end
+    e = s.put("R36", (-25, 9), "down").end
     s.label(s.wire(e, e.down(1)), "right")
     s.note("A0 and A1 to GND: I2C address 0x74.\nU17 pulls EXP_INT low when an input changes.", "Address")
 
