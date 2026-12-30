@@ -49,6 +49,7 @@ def draw(p):
         s.label(s.wire(t, t.right(5)), "right")
     s.pair("D8", (41, 3), ends="1 2", joined="3", kind="tvs")
     s.note("4.7k / (4.7k + 4.7k) = 1/2. A 2 V rms source becomes 1 V rms.\n"
+           "While the ESP32 records, the converter's 8k takes it down to about 0.76 V rms.\n"
            "C100 and C110 block DC. R102 and R112 centre the signal on VREF.\nD8 catches static at the socket.", "Level")
 
     s = p.section("pick", "3  What the amplifiers play", "Music from U10, or the line input straight through.")
@@ -69,7 +70,7 @@ def draw(p):
 
     s = p.section("taps", "6  Speaker measurement", "Feeds speaker pair A back, so the board can check itself.")
     taps(s)
-    s.note("The 10k has two 100k and the converter's 8k in parallel: 4.1k.\n4.1k / (150k + 4.1k) = 1/38 of the speaker voltage.\nR132 and R149 centre the signal: 3.3 V x 100k / (100k + 100k) = 1.65 V.", "Level", side="right")
+    s.note("The 10k has two 100k and the converter's 8k in parallel: 4.1k.\n4.1k / (150k + 4.1k) = 1/38 of one amplifier output.\nThe speaker sits between two of them, so that is about 1/75 of its voltage.\nR132 and R149 centre the signal: 3.3 V x 100k / (100k + 100k) = 1.65 V.", "Level", side="right")
     s.note("150k and 4.1k in parallel are 4k. With 470 pF they cut above 85 kHz,\nto remove what is left of the amplifier's switching.", "Filter", side="right")
 
     s = p.section("adc", "7  Recording converter", "Turns the chosen signal into digital audio for the ESP32.")

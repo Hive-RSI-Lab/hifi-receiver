@@ -83,7 +83,7 @@ def power(p):
     s.note("During the ramp the gate sits about 2 V below VBUS:\n"
            "18 V / 220k - 2 V / 100k = 62 uA into C2 (100 nF) = 0.62 V per ms.\n"
            "PVDD takes about 32 ms, and its 690 uF draws about 0.43 A.", "Soft start")
-    s.note("C19 keeps Q1 off when the cable is plugged in. R16 drains PVDD after switch-off.")
+    s.note("C19 keeps Q1 off for about 0.1 s after the cable is plugged in. R16 drains PVDD after switch-off.")
 
     s = p.section("sense", "6  Voltage sensing", "The ESP32 measures both 20 V rails.")
     for x, (a, b, c) in ((0, ("R13", "R14", "C17")), (15, ("R17", "R18", "C18"))):
@@ -209,7 +209,7 @@ def audio(p):
         c = s.put(cc, m.right(4), "right")
         s.wire(m, c.start)
         s.label(c.end, "right")
-    s.note("10k / (15k + 10k) = 0.4. The controller's 2.1 V rms becomes 0.84 V rms.", "Level")
+    s.note("The codec's own 20k is in parallel with the 10k: 6.7k.\n6.7k / (15k + 6.7k) = 0.31. The controller's 2.1 V rms becomes 0.65 V rms.", "Level")
     s.note("D3 and D4 catch static. C42 and C45 keep radio signals out.\nC41 and C44 block DC.")
 
     s = p.section("codec", "13  Audio codec", "Turns digital audio into sound signals, and mixes in the line input.")
@@ -238,7 +238,7 @@ def audio(p):
         k = s.put(c, n.right(4), "right")
         s.wire(n, k.start)
         s.label(k.end, "right")
-    s.note("The codec's own 20k is in parallel with the 10k: 6.7k.\n6.7k / (100k + 6.7k) = 1/16 of the speaker voltage.", "Level")
+    s.note("The codec's own 20k is in parallel with the 10k: 6.7k.\n6.7k / (100k + 6.7k) = 1/16 of one amplifier output.\nThe speaker sits between two of them, so that is 1/32 of its voltage.", "Level")
     s.note("C81 and C83 remove what is left of the amplifier's switching.")
 
     s = p.section("subout", "16  Subwoofer output", "Line level for a powered subwoofer.")
