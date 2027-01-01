@@ -267,6 +267,17 @@ hwde's `check_decoupling` warns twice on U10 (ES9018K2M). Both are warnings, not
 
 Walks are from hwde's `copperpath` on the board as merged at 5b7f956.
 
+### Three long ground paths, left as they are
+
+A newer `check_decoupling` also warns when a capacitor's ground pad has more than 5 mm of copper to run before the next ground via. Three capacitors do that, and they stay for this revision (2027-01-01). The sums use 0.7 nH per mm:
+
+- **C15 (10 uF, +5V input of the buck U5, SY8089), 5.0 mm.** It sits right on the limit. That is 3.5 nH, 0.022 ohm at 1 MHz, about as much as the capacitor itself (0.016 ohm).
+  The next revision should put a GND via at (67.266, 179.276), 0.8 mm from the pad.
+- **C40 (1 uF, VDDCR of the Ethernet chip U9), 5.3 mm.** That is 3.7 nH, more than the capacitor's own impedance above 2.6 MHz. If Ethernet drops packets at bring-up, look at this rail first.
+- **C310 (100 nF, PVDD at pin 36 of the amplifier U16), 6.8 mm.** That is 4.8 nH. C309 (1 uF) is on the same pin and its ground path is short enough.
+  The next revision should put a GND via at (70.446, 154.682).
+
+
 ### How the routing was finished
 
 Freerouting (`route_auto`) left about 40 connections open on this dense
