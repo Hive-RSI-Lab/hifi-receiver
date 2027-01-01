@@ -37,7 +37,7 @@ def draw(p):
     for x, top, bot, n, q, o, rn, rf, cf, rp, rv, cv in (
             (0, "8", "4", "2", "3", "1", "R74", "R75", "C143", "R72", "R73", "C142"),
             (44, "", "", "6", "5", "7", "R82", "R83", "C151", "R80", "R81", "C150")):
-        u = s.ic("U11", (x, 0), left=f"{n} - - - {q}", right=f"- - {o}", top=top, bottom=bot, w=8, pin=n)
+        u = s.amp("U11", (x, 0), q, n, o, top=top, bottom=bot, pin=n)
         a = u[n].left(8)
         s.wire(a, u[n])
         s.name(u[n].left(5))
@@ -50,14 +50,15 @@ def draw(p):
             f = s.put(ref, a.up(up).right(8), "right")
             s.wire(a, a.up(up), f.start)
             s.wire(f.end, out.to_y(a.up(up)), out)
-        b = u[q].left(8)
-        s.wire(b, u[q])
-        s.name(u[q].left(7.5))
+        low = u[q].left(2).down(2)
+        b = low.left(6)
+        s.wire(b, low, low.up(2), u[q])
+        s.name(b.right(0.5))
         r = s.put(rp, (b.x - 5, b.y), "right")
         s.label(r.start, "left")
         s.wire(r.end, b)
         k = s.put(rv, b, "down", text="left")
-        d = s.put(cv, u[q].left(4), "down")
+        d = s.put(cv, low.left(2), "down")
         g = s.wire(k.end, k.end.down(1))
         s.wire(d.end, d.end.down(1), g)
         s.label(s.wire(g, g.left(1)), "left")
